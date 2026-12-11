@@ -3,7 +3,7 @@
 # The deploy workflow fills in the ${...} values with envsubst, after checking
 # each of them, and passes the result as the server's user data.
 #
-# PARANOID_HOST is the server's public hostname: <reserved-ip-with-dashes>.sslip.io
+# PARANOID_HOST is the server's public hostname: <ip-with-dashes>.sslip.io
 # for the reserved address, or the owner's own domain. The provider's script
 # checks that it's a hostname before filling it in.
 #

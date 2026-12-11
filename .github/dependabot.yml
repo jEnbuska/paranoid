@@ -1,6 +1,7 @@
-# Dependabot version updates for the actions our workflows use. Every action is pinned to a commit SHA with its version in a
-# comment on the same line (`uses: owner/repo@<sha> # vX.Y.Z`), and
-# Dependabot updates both together.
+# Dependabot version updates for the actions our workflows use. Every
+# action is pinned to a commit SHA with its version in a comment on the same
+# line (`uses: owner/repo@<sha> # vX.Y.Z`), and Dependabot updates both
+# together.
 # npm dependencies aren't listed: `pnpm audit` in CI and audit.yml checks them.
 # `PR rules` lets Dependabot's PRs through without a linked issue.
 # https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
