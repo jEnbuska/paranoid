@@ -3,11 +3,11 @@
 # deploy/server/cloud-init.yaml, sets its firewall rules, and writes its UUID,
 # host, URL and expiry time to GITHUB_OUTPUT.
 #
-# Reads REPOSITORY and COMMIT (what the server fetches), and the settings
-# settings.sh checked, RUN_ID among them. RUN_ID goes into the server's
-# hostname, labels and disk title, so this script checks its format itself
-# too, like every value a script writes into a name or label: settings.sh
-# checks what GitHub gave, and this checks what it writes.
+# Its settings (RUN_ID, MAX_INVITES, LIFETIME_MINUTES, MAX_EGRESS_MBIT,
+# ZONE, PLAN and TEMPLATE) come checked from settings.sh, which wrote them to
+# GITHUB_ENV earlier in this job, so this script trusts them. It checks only
+# what it gets any other way: REPOSITORY and COMMIT (what the server fetches),
+# from its step's env:, and UpCloud's answer (the server's UUID and address).
 #
 # upctl reads UPCLOUD_TOKEN from the environment. The token never reaches the
 # server: it isn't in the user data, the labels or any file.
@@ -16,10 +16,6 @@
 set -euo pipefail
 
 here=$(dirname "$0")
-[[ $RUN_ID =~ ^[0-9]+$ ]] || {
-  echo "::error::The run ID isn't a number."
-  exit 1
-}
 name="paranoid-$RUN_ID"
 created=$(date +%s)
 expires=$((created + LIFETIME_MINUTES * 60))
