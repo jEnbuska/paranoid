@@ -6,12 +6,18 @@
 # delete-servers.sh can find and delete each of them.
 #
 # Reads REPOSITORY and COMMIT (what the server fetches), and the settings
-# settings.sh checked, RUN_ID among them. hcloud reads HCLOUD_TOKEN from the
+# settings.sh checked, RUN_ID among them. settings.sh checked RUN_ID, and this
+# script checks it again, because it writes it into names and labels, as it
+# does REPOSITORY and COMMIT. hcloud reads HCLOUD_TOKEN from the
 # environment. The token never reaches the server: it isn't in the user data,
 # the labels or any file.
 set -euo pipefail
 
 here=$(dirname "$0")
+[[ $RUN_ID =~ ^[0-9]+$ ]] || {
+  echo "::error::Unexpected run ID: $RUN_ID"
+  exit 1
+}
 name="paranoid-$RUN_ID"
 created=$(date +%s)
 expires=$((created + LIFETIME_MINUTES * 60))
