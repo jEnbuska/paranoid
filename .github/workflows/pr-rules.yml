@@ -7,7 +7,7 @@ name: PR rules
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize, ready_for_review]
-    branches: [main, dev]
+    branches: [main, staging, dev]
 
 permissions:
   contents: read
@@ -47,12 +47,22 @@ jobs:
           same_repo=false
           [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] && same_repo=true
 
-          if [ "$BASE" = main ]; then
+          # dev → staging → main: each long-lived branch only ever receives
+          # the one before it, through its promote or release PR.
+          if [ "$BASE" = staging ]; then
             if [ "$same_repo" = true ] && [ "$HEAD" = dev ]; then
-              echo "PR into main comes from dev"
+              echo "PR into staging comes from dev"
               exit 0
             fi
-            echo "::error::PRs into main can only come from this repository's dev branch."
+            echo "::error::PRs into staging can only come from this repository's dev branch."
+            exit 1
+          fi
+          if [ "$BASE" = main ]; then
+            if [ "$same_repo" = true ] && [ "$HEAD" = staging ]; then
+              echo "PR into main comes from staging"
+              exit 0
+            fi
+            echo "::error::PRs into main can only come from this repository's staging branch."
             exit 1
           fi
 
