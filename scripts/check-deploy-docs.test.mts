@@ -458,6 +458,25 @@ describe("checkDeployDocs", () => {
       expectError(files, /lists `ACME_TOKEN`, which no workflow of acme uses/);
     });
 
+    for (const branches of [
+      "`main` and `staging`",
+      "`staging` only",
+      "Any branch",
+    ]) {
+      it(`fails on an environment that a guide lets ${branches} use`, () => {
+        const files = edit(
+          acme(),
+          "docs/deploy/acme.md",
+          "| `acme-cleanup` | `main` only | None | `cleanup-acme.yml` |\n",
+          `| \`acme-cleanup\` | ${branches} | None | \`cleanup-acme.yml\` |\n`,
+        );
+        expectError(
+          files,
+          /says `acme-cleanup` may be used from ".*"\. A fork's environments allow `main` only/,
+        );
+      });
+    }
+
     it("fails on an environment no workflow uses", () => {
       const files = edit(
         acme(),

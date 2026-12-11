@@ -530,6 +530,16 @@ function checkProvider(
     const listed = new Map(
       environments.rows.map((r) => [codeSpans(r[0])[0] ?? r[0], r] as const),
     );
+    // A fork's environments allow main only. Paranoid's own repository also
+    // allows staging, to test a deploy before it's released, but that's in
+    // CONTRIBUTING.md, never in a guide that forks follow.
+    for (const [name, row] of listed) {
+      if (row[1].trim() !== "`main` only") {
+        errors.push(
+          `${pagePath}: ${where("Environments")} says \`${name}\` may be used from ${JSON.stringify(row[1].trim())}. A fork's environments allow \`main\` only, so write "\`main\` only".`,
+        );
+      }
+    }
     for (const [name, users] of use.environments) {
       const row = listed.get(name);
       if (!row) {
