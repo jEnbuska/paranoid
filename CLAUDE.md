@@ -21,7 +21,7 @@ Before opening, updating, rebasing or marking ready a PR, or answering its comme
 
 The repository is public. No secret or token is ever committed, in any file, branch or commit, including tests, fixtures, examples and docs.
 
-- Secrets live only in GitHub environment secrets: a deploy provider's credentials, where it needs any, in that provider's environment, which only `main` may use (see `deploy/CLAUDE.md`). Never put a secret in a file, an `.env` file, a workflow input or variable, user data, a label, a job summary or a log.
+- Secrets live only in GitHub environment secrets: a deploy provider's credentials, where it needs any, in that provider's environments (`<provider>` for the deploy and `<provider>-cleanup` for stop and cleanup, each with its own), which only `main` may use (see `deploy/CLAUDE.md`). Never put a secret in a file, an `.env` file, a workflow input or variable, user data, a label, a job summary or a log.
 - Committed `.env` files hold only non-secret defaults. A secret for local use goes in `.env.local`, which git ignores.
 - Write placeholders such as `<your-token>` in docs and examples, never a real or realistic-looking value.
 - CI's secret scan (gitleaks, with the providers' token rules in `.gitleaks.toml`) runs on every PR and push, docs-only PRs included. GitHub's own secret scanning doesn't know every provider's tokens, such as UpCloud's, so this scan is the backstop. A provider whose token format neither gitleaks' default rules nor GitHub's know gets a rule in `.gitleaks.toml`. Test it only with a fake token in a file git doesn't track, and delete the file afterwards. Never commit or push one.
@@ -65,9 +65,10 @@ pnpm workspace (`pnpm-workspace.yaml`) with five packages: `packages/client-app`
 - `pnpm format` / `pnpm format:check`: oxfmt over the whole repo.
 - `pnpm knip`: unused files, exports and dependencies in every workspace. After knip's own table, `scripts/knip-explain.mts` explains each finding and how to fix it.
 - `pnpm check:deploy-docs`: checks that `docs/deploy/` lists what the deploy workflows use, and that the preflight's `requirements.json` lists agree with it (see `deploy/CLAUDE.md`).
+- `pnpm check:secret-prints`: fails when a deploy script, workflow or action could print a secret (see `deploy/CLAUDE.md`).
 - One package: `pnpm --filter <package> <script>`.
 
-Before finishing a change, run `pnpm typecheck`, `pnpm lint`, `pnpm knip`, `pnpm format:check` (or `pnpm format` to fix it) and `pnpm test`, `pnpm build` and `pnpm test:e2e` for client or signaling changes, and `pnpm check:deploy-docs` for deploy workflow or `docs/deploy/` changes. CI runs these too (see `.github/CLAUDE.md`).
+Before finishing a change, run `pnpm typecheck`, `pnpm lint`, `pnpm knip`, `pnpm format:check` (or `pnpm format` to fix it) and `pnpm test`, `pnpm build` and `pnpm test:e2e` for client or signaling changes, `pnpm check:deploy-docs` for deploy workflow or `docs/deploy/` changes, and `pnpm check:secret-prints` for changes to `deploy/` or `.github/`. CI runs these too (see `.github/CLAUDE.md`).
 
 ## Tooling
 
