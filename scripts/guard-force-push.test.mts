@@ -170,7 +170,7 @@ describe("guard-force-push.mts", () => {
         "mkdir -p docs && cat > docs/a.md <<'EOF'\nDon't push.\nEOF\necho done",
         "tee notes.md <<-'EOF' >/dev/null\n\tgit push --force, isn't it\n\tEOF",
         "cat > a.md <<EOF\nNo substitution, so it's text: git push -f\nEOF",
-        'git commit -m "$(cat <<\'EOF\'\n165 Don\'t force-push\nEOF\n)"',
+        "git commit -m \"$(cat <<'EOF'\n165 Don't force-push\nEOF\n)\"",
       ]) {
         allows(command, { pr: null });
       }
@@ -275,9 +275,13 @@ describe("guard-force-push.mts", () => {
         { ...openPr, isCrossRepository: true },
         { ...openPr, headRefName: "43-other" },
       ]) {
-        denies("git push --force-with-lease", /no open PR from this repository/, {
-          pr,
-        });
+        denies(
+          "git push --force-with-lease",
+          /no open PR from this repository/,
+          {
+            pr,
+          },
+        );
       }
     });
 
