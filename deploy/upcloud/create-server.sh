@@ -4,14 +4,22 @@
 # host, URL and expiry time to GITHUB_OUTPUT.
 #
 # Reads REPOSITORY and COMMIT (what the server fetches), and the settings
-# settings.sh checked, RUN_ID among them. upctl reads UPCLOUD_TOKEN from the
-# environment. The token never reaches the server: it isn't in the user data,
-# the labels or any file.
+# settings.sh checked, RUN_ID among them. RUN_ID goes into the server's
+# hostname, labels and disk title, so this script checks its format itself
+# too, like every value a script writes into a name or label: settings.sh
+# checks what GitHub gave, and this checks what it writes.
+#
+# upctl reads UPCLOUD_TOKEN from the environment. The token never reaches the
+# server: it isn't in the user data, the labels or any file.
 #
 # Nothing upctl returns is printed: a server's details can hold passwords.
 set -euo pipefail
 
 here=$(dirname "$0")
+[[ $RUN_ID =~ ^[0-9]+$ ]] || {
+  echo "::error::The run ID isn't a number."
+  exit 1
+}
 name="paranoid-$RUN_ID"
 created=$(date +%s)
 expires=$((created + LIFETIME_MINUTES * 60))
