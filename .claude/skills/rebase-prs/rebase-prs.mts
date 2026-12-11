@@ -1,9 +1,10 @@
 /**
- * Rebases every open, ready PR into a base branch that has fallen behind it,
- * the same as "Update with rebase" on the PR, unless it conflicts. The
+ * Rebases every open, ready PR into `dev` that has fallen behind it, the
+ * same as "Update with rebase" on the PR, unless it conflicts. The
  * `rebase-prs` skill (SKILL.md next to this file) runs it from the root:
- * `node .claude/skills/rebase-prs/rebase-prs.mts` for PRs into `dev`, with
- * `main` for PRs into `main`, and `--dry-run` to only print what it would do.
+ * `node .claude/skills/rebase-prs/rebase-prs.mts`, with `--dry-run` to only
+ * print what it would do. Only `dev` takes work: `staging` and `main` only
+ * ever receive the promote and release PRs, which are never rebased.
  *
  * It acts as whoever `gh` is signed in as. Pushes made with a user's login
  * start CI, so the rebased PRs get their checks again, with no GitHub App or
@@ -26,11 +27,10 @@ type PullRequest = {
 
 type Comment = { id: number; body: string; user: { login: string } | null };
 
-const { positionals, values } = parseArgs({
-  allowPositionals: true,
+const { values } = parseArgs({
   options: { "dry-run": { type: "boolean", default: false } },
 });
-const base = positionals[0] ?? "dev";
+const base = "dev";
 const dryRun = values["dry-run"];
 
 const conflictMarker = "<!-- rebase-prs:conflict -->";
@@ -274,10 +274,13 @@ for (const listed of openPullRequests()) {
     console.log(`#${number}: from a fork, skipped`);
     continue;
   }
-  // The release PR from dev into main: rebasing it would rewrite dev, and
-  // main only ever fast-forwards to dev anyway.
-  if (listed.headRefName === "dev") {
-    console.log(`#${number}: release PR, skipped`);
+  // The promote PR from dev into staging and the release PR from staging
+  // into main: rebasing either would rewrite dev or staging, and staging and
+  // main only ever fast-forward anyway.
+  if (listed.headRefName === "dev" || listed.headRefName === "staging") {
+    console.log(
+      `#${number}: ${listed.headRefName === "dev" ? "promote" : "release"} PR, skipped`,
+    );
     continue;
   }
 
