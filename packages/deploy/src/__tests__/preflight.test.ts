@@ -71,6 +71,7 @@ const deploy: Options = {
   environment: "test",
   inEnvironment: true,
   ownerOnly: true,
+  repository: "someone/paranoid",
 };
 
 function messages(options: Options, change: Partial<Observed> = {}) {
@@ -165,6 +166,48 @@ describe("preflight", () => {
     ]);
   });
 
+  it("keeps a fork's environments to main only, staging included", () => {
+    const environments = observed().environments;
+    environments.set("test", {
+      branches: ["branch main", "branch staging"],
+      reviewers: 1,
+    });
+    expect(messages(deploy, { environments })).toEqual([
+      "The environment test can be used from branch main, branch staging. Limit it to the main branch only.",
+    ]);
+  });
+
+  describe("in Paranoid's own repository", () => {
+    // The owner's name in any case, as GitHub matches it
+    const upstream = { ...deploy, repository: "JEnbuska/Paranoid" };
+
+    it("accepts main and staging, or main alone", () => {
+      const environments = observed().environments;
+      environments.set("test", {
+        branches: ["branch staging", "branch main"],
+        reviewers: 1,
+      });
+      expect(messages(upstream, { environments })).toEqual([]);
+    });
+
+    it.each([
+      [["branch staging"], "branch staging"],
+      [["branch main", "branch dev"], "branch main, branch dev"],
+      [["branch main", "tag staging"], "branch main, tag staging"],
+    ])("refuses %j, with the settings to apply", (branches, listed) => {
+      const environments = observed().environments;
+      environments.set("test", { branches, reviewers: 1 });
+      expect(
+        preflight(shared, provider, upstream, observed({ environments })),
+      ).toEqual([
+        {
+          message: `The environment test can be used from ${listed}. Limit it to the main and staging branches.`,
+          fix: "CONTRIBUTING.md#testing-deploys-on-staging",
+        },
+      ]);
+    });
+  });
+
   it("names a deploy environment without a reviewer", () => {
     const environments = observed().environments;
     environments.set("test", { branches: ["branch main"], reviewers: 0 });
@@ -200,7 +243,12 @@ describe("preflight", () => {
   it("doesn't check who started a cleanup", () => {
     expect(
       messages(
-        { environment: "test-cleanup", inEnvironment: true, ownerOnly: false },
+        {
+          environment: "test-cleanup",
+          inEnvironment: true,
+          ownerOnly: false,
+          repository: "someone/paranoid",
+        },
         { actors: [{ login: "github-actions[bot]", permission: "none" }] },
       ),
     ).toEqual([]);

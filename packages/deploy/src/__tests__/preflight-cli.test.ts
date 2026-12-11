@@ -156,6 +156,33 @@ describe("preflight-cli", () => {
     expect(requests.at(-1)?.authorization).toBe("Bearer <test-token>");
   });
 
+  it("accepts main and staging in Paranoid's own repository", async () => {
+    const upstream = "/repos/jEnbuska/paranoid";
+    const both = {
+      total_count: 2,
+      branch_policies: [
+        { name: "main", type: "branch" },
+        { name: "staging", type: "branch" },
+      ],
+    };
+    routes = {
+      [`${upstream}/collaborators/owner/permission`]: { permission: "admin" },
+      [`${upstream}/environments/test`]: environment(1),
+      [`${upstream}/environments/test/deployment-branch-policies?per_page=100`]:
+        both,
+      [`${upstream}/environments/test-cleanup`]: environment(0),
+      [`${upstream}/environments/test-cleanup/deployment-branch-policies?per_page=100`]:
+        both,
+    };
+    const result = await run(deploy, {
+      GITHUB_REPOSITORY: "jEnbuska/paranoid",
+      PREFLIGHT_VARS: JSON.stringify({ TEST_REGION: "north" }),
+      TEST_TOKEN: FAKE,
+    });
+    expect(result.output).toContain("The preflight for test passed");
+    expect(result.status).toBe(0);
+  });
+
   it("fails on a missing variable, with a link to its guide step", async () => {
     routes = setUp;
     const result = await run(deploy, {

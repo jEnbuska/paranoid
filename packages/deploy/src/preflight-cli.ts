@@ -72,6 +72,7 @@ const options = {
   environment: option("environment", /^[a-z0-9][a-z0-9-]{0,62}$/),
   inEnvironment: flag("in-environment"),
   ownerOnly: flag("owner-only"),
+  repository: env("GITHUB_REPOSITORY"),
 };
 let shared, own;
 try {
@@ -87,7 +88,7 @@ try {
 }
 
 const api = env("GITHUB_API_URL");
-const repository = env("GITHUB_REPOSITORY");
+const repository = options.repository;
 const token = env("GITHUB_TOKEN");
 
 /** GETs a path of the repository's API, or null on 404 */

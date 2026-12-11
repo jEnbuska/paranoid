@@ -166,7 +166,12 @@ describe.each(providers)("deploy/%s/requirements.json", (provider) => {
     return preflight(
       shared,
       list,
-      { environment, inEnvironment, ownerOnly: false },
+      {
+        environment,
+        inEnvironment,
+        ownerOnly: false,
+        repository: "someone/paranoid",
+      },
       {
         actors: [],
         environments,

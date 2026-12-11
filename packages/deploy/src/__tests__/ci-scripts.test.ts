@@ -532,7 +532,8 @@ describe("write-summary.sh", () => {
 describe("start-cleanup.sh", () => {
   const start = join(ci, "start-cleanup.sh");
   // A gh that logs its arguments, and answers `gh api` with each path's
-  // status from FAKE_GH: "<path> <status>" lines, 200 when not listed
+  // status from FAKE_GH: "<path> <status> [<lines>]" lines, 200 when not
+  // listed. A 200 prints <lines>, comma-separated, as gh's --jq would.
   const bin = mkdtempSync(join(tmpdir(), "deploy-ci-bin-"));
   const log = join(bin, "log");
   writeFileSync(
@@ -540,10 +541,13 @@ describe("start-cleanup.sh", () => {
     `#!/usr/bin/env bash
 echo "gh $*" >>"${log}"
 if [ "$1" = api ]; then
-  while read -r path status; do
-    if [ "$path" = "$2" ] && [ "$status" != 200 ]; then
-      echo "gh: Not Found (HTTP $status)" >&2
-      exit 1
+  while read -r path status lines; do
+    if [ "$path" = "$2" ]; then
+      if [ "$status" != 200 ]; then
+        echo "gh: Not Found (HTTP $status)" >&2
+        exit 1
+      fi
+      if [ -n "$lines" ]; then tr , '\n' <<<"$lines"; fi
     fi
   done <<<"$FAKE_GH"
 fi`,
@@ -573,6 +577,9 @@ fi`,
   const environment = "repos/someone/paranoid/environments/upcloud-cleanup";
   const onMain =
     "repos/someone/paranoid/contents/.github/workflows/cleanup-upcloud.yml?ref=main";
+  const onStaging =
+    "repos/someone/paranoid/contents/.github/workflows/cleanup-upcloud.yml?ref=staging";
+  const branches = `${environment}/deployment-branch-policies?per_page=100`;
 
   it("starts the workflow on main", () => {
     const result = run();
@@ -604,6 +611,49 @@ fi`,
     expect(result.stdout).toContain(
       "cleanup-upcloud.yml isn't on main yet, and neither is deploy-upcloud.yml",
     );
+  });
+
+  describe("before the workflow is on main", () => {
+    it("starts it on staging when the environment allows staging", () => {
+      const result = run([`${onMain} 404`, `${branches} 200 main,staging`]);
+      expect(result.status).toBe(0);
+      expect(result.calls).toContain(`gh api ${onStaging} --silent`);
+      expect(result.calls).toContain(
+        "gh workflow run cleanup-upcloud.yml --repo someone/paranoid --ref staging",
+      );
+      expect(result.calls).not.toContain("--ref main");
+      expect(result.stdout).toContain("Started the cleanup on staging.");
+    });
+
+    it.each([
+      ["main only", [`${branches} 200 main`]],
+      ["no branch rules", [`${branches} 404`]],
+      ["an empty branch list", [`${branches} 200`]],
+      [
+        "staging, without the workflow",
+        [`${branches} 200 main,staging`, `${onStaging} 404`],
+      ],
+    ])("starts nothing with %s", (_, statuses) => {
+      const result = run([`${onMain} 404`, ...statuses]);
+      expect(result.status).toBe(0);
+      expect(result.calls).not.toContain("workflow run");
+      expect(result.stdout).toContain(
+        "cleanup-upcloud.yml isn't on main yet, and neither is deploy-upcloud.yml",
+      );
+    });
+
+    it("fails when the branch rules can't be read", () => {
+      const result = run([`${onMain} 404`, `${branches} 403`]);
+      expect(result.status).toBe(1);
+      expect(result.calls).not.toContain("workflow run");
+      expect(result.stdout).toContain("::error::gh: Not Found (HTTP 403)");
+    });
+  });
+
+  it("starts only main's cleanup once the workflow is on main", () => {
+    const result = run([`${branches} 200 main,staging`]);
+    expect(result.calls).not.toContain("staging");
+    expect(result.calls).toContain("--ref main");
   });
 
   it("fails on any other error, so a cleanup that can't start shows", () => {

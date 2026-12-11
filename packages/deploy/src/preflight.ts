@@ -7,8 +7,15 @@
 import type { Requirements, Rule } from "./requirements.ts";
 import { valueProblem } from "./requirements.ts";
 
-/** The only branch a deploy environment may be used from */
+/** The only branch a fork's deploy environments may be used from */
 const BRANCH = "main";
+/** Paranoid's own repository, which also deploys from STAGING to test a
+ * deploy before it's released. Compared without case, as GitHub does. A
+ * fork has another owner, so its name never matches. */
+const UPSTREAM = "jenbuska/paranoid";
+const STAGING = "staging";
+/** Where the upstream repository's environment settings are */
+const STAGING_DOCS = "CONTRIBUTING.md#testing-deploys-on-staging";
 
 /** An environment's settings, as GitHub's API reports them */
 export type EnvironmentSettings = {
@@ -41,6 +48,9 @@ export type Options = {
   /** Whether the job runs in it, so its own variables and secrets are seen */
   inEnvironment: boolean;
   ownerOnly: boolean;
+  /** The repository the run is in, owner/name, which decides the branches
+   * its environments may allow */
+  repository: string;
 };
 
 export type Problem = {
@@ -79,13 +89,29 @@ function variableProblem(
   );
 }
 
-function branchProblem(branches: EnvironmentSettings["branches"]) {
+/** A fork's environments allow main only. The upstream repository's allow
+ * main, and may allow staging too, which it deploys from to test a deploy
+ * before releasing it. Either way it's the environment that stops any other
+ * branch: the preflight only reports a setting that would let one through. */
+function branchProblem(
+  branches: EnvironmentSettings["branches"],
+  upstream: boolean,
+) {
   if (branches === "all") return "can be used from every branch";
   if (branches === "protected") {
     return "can be used from every protected branch, such as dev";
   }
-  if (branches.length === 1 && branches[0] === `branch ${BRANCH}`) return;
   if (branches.length === 0) return "has a custom branch rule with no branches";
+  const allowed = new Set([
+    `branch ${BRANCH}`,
+    ...(upstream ? [`branch ${STAGING}`] : []),
+  ]);
+  if (
+    branches.includes(`branch ${BRANCH}`) &&
+    branches.every((branch) => allowed.has(branch))
+  ) {
+    return;
+  }
   return `can be used from ${branches.join(", ")}`;
 }
 
@@ -97,6 +123,7 @@ export default function preflight(
 ): Problem[] {
   const problems: Problem[] = [];
   const at = (guide: string, step: string) => `${guide}${step}`;
+  const upstream = options.repository.toLowerCase() === UPSTREAM;
   const job = provider.environments.get(options.environment);
   if (!job) {
     return [
@@ -136,12 +163,19 @@ export default function preflight(
       });
       continue;
     }
-    const branches = branchProblem(settings.branches);
+    const branches = branchProblem(settings.branches, upstream);
     if (branches) {
-      problems.push({
-        message: `The environment ${name} ${branches}. Limit it to the ${BRANCH} branch only.`,
-        fix,
-      });
+      problems.push(
+        upstream
+          ? {
+              message: `The environment ${name} ${branches}. Limit it to the ${BRANCH} and ${STAGING} branches.`,
+              fix: STAGING_DOCS,
+            }
+          : {
+              message: `The environment ${name} ${branches}. Limit it to the ${BRANCH} branch only.`,
+              fix,
+            },
+      );
     }
     if (wanted.reviewers === "required" && settings.reviewers === 0) {
       problems.push({
