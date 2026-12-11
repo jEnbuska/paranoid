@@ -28,22 +28,14 @@
 # Nothing hcloud returns is printed in full.
 set -euo pipefail
 
-mode=${1:-}
+here=$(dirname "$0")
+# shellcheck source=deploy/ci/delete-mode.sh
+. "$here/../ci/delete-mode.sh"
+delete_mode '[0-9]+' "$@"
 selector=app=paranoid
-case "$mode" in
-  all | finished) ;;
-  run)
-    [[ ${2:-} =~ ^[0-9]+$ ]] || {
-      echo "Usage: $0 run <run-id>" >&2
-      exit 2
-    }
-    selector="app=paranoid,run=$2"
-    ;;
-  *)
-    echo "Usage: $0 all | finished | run <run-id>" >&2
-    exit 2
-    ;;
-esac
+if [ "$mode" = run ]; then
+  selector="app=paranoid,run=$run"
+fi
 
 now=$(date +%s)
 label_time='((. // "") | tonumber?) // 0'

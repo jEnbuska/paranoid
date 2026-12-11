@@ -5,18 +5,13 @@
 # the server all get the labels app=paranoid, run, created and expires, so
 # delete-servers.sh can find and delete each of them.
 #
-# Reads REPOSITORY and COMMIT (what the server fetches), RUN_ID, and the
-# settings settings.sh checked. hcloud reads HCLOUD_TOKEN from the
+# Reads REPOSITORY and COMMIT (what the server fetches), and the settings
+# settings.sh checked, RUN_ID among them. hcloud reads HCLOUD_TOKEN from the
 # environment. The token never reaches the server: it isn't in the user data,
 # the labels or any file.
 set -euo pipefail
 
 here=$(dirname "$0")
-# The run ID goes into every name and `run` label, so it's checked too.
-[[ $RUN_ID =~ ^[0-9]{1,20}$ ]] || {
-  echo "::error::Unexpected run ID: $RUN_ID"
-  exit 1
-}
 name="paranoid-$RUN_ID"
 created=$(date +%s)
 expires=$((created + LIFETIME_MINUTES * 60))

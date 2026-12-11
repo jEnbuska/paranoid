@@ -105,6 +105,7 @@ jobs:
           MAX_DEPLOY_COST_USD: ${{ vars.MAX_DEPLOY_COST_USD || '1' }}
           LOCATION: ${{ vars.HCLOUD_LOCATION || 'nbg1' }}
           SERVER_TYPES: ${{ vars.HCLOUD_SERVER_TYPES || 'cx23,cax11,cpx12' }}
+          RUN_ID: ${{ github.run_id }}
         run: bash deploy/hetzner/settings.sh
 
       - name: Set up Node.js
@@ -113,30 +114,18 @@ jobs:
           node-version-file: .nvmrc
 
       # Before anything is deleted or created, so a deploy above the limit
-      # changes nothing. Every type in HCLOUD_SERVER_TYPES is checked, since
-      # the deploy may end up with any of them, and WORST_CASE_USD for the
-      # summary is the highest, as each check would replace the one before. The server is billed from its
-      # creation until cleanup-hetzner.yml deletes it, at the latest the price
-      # file's cleanupDelayMinutes after its lifetime, running or off. A
-      # location or type that isn't in the price file is refused here too.
+      # changes nothing. The deploy may get any type in HCLOUD_SERVER_TYPES,
+      # so the highest worst case of the types counts. The server is billed
+      # from its creation until cleanup-hetzner.yml deletes it, at the latest
+      # the price file's cleanupDelayMinutes after its lifetime, running or
+      # off. A location or type that isn't in the price file is refused here
+      # too.
       - name: Check the worst-case cost
         run: |
-          IFS=, read -ra types <<<"$SERVER_TYPES"
-          highest=0
-          for type in "${types[@]}"; do
-            one=$(mktemp)
-            GITHUB_ENV="$one" node packages/deploy/src/cli.ts \
-              --prices deploy/hetzner/prices.json \
-              --region "$LOCATION" --server "$type" \
-              --lifetime-minutes "$LIFETIME_MINUTES" \
-              --egress-mbit "$MAX_EGRESS_MBIT" --limit-usd "$MAX_DEPLOY_COST_USD"
-            cost=$(sed -n 's/^WORST_CASE_USD=//p' "$one")
-            rm -f "$one"
-            if awk -v a="$cost" -v b="$highest" 'BEGIN { exit !(a > b) }'; then
-              highest=$cost
-            fi
-          done
-          echo "WORST_CASE_USD=$highest" >> "$GITHUB_ENV"
+          node packages/deploy/src/cli.ts --prices deploy/hetzner/prices.json \
+            --region "$LOCATION" --server "$SERVER_TYPES" \
+            --lifetime-minutes "$LIFETIME_MINUTES" \
+            --egress-mbit "$MAX_EGRESS_MBIT" --limit-usd "$MAX_DEPLOY_COST_USD"
 
       - name: Set up hcloud
         id: hcloud
@@ -157,7 +146,6 @@ jobs:
           HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
         run: bash deploy/hetzner/create-server.sh
 
       # The server installs and builds the app first, which takes a few
@@ -172,17 +160,11 @@ jobs:
           URL: ${{ steps.create.outputs.url }}
           EXPIRES: ${{ steps.create.outputs.expires }}
           TYPE: ${{ steps.create.outputs.type }}
-        run: |
-          shutdown=$(date -u -d "@$EXPIRES" '+%Y-%m-%d %H:%M UTC')
-          {
-            echo "## Paranoid is running"
-            echo
-            echo "**<$URL>**"
-            echo
-            echo "- It shuts down once $MAX_INVITES invites are finished, or at $shutdown at the latest. Chats that have started keep working after that."
-            echo "- It's a $TYPE server in $LOCATION. The Clean up Hetzner workflow deletes it within about an hour of shutting down, and Stop Hetzner deletes it right away."
-            echo "- The most it can cost is \$$WORST_CASE_USD."
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          bash deploy/ci/write-summary.sh --url "$URL" --expires "$EXPIRES"
+          --invites "$MAX_INVITES" --size "$TYPE" --region "$LOCATION"
+          --cost "$WORST_CASE_USD"
+          --deleted-by "The Clean up Hetzner workflow deletes it within about an hour of shutting down, and Stop Hetzner deletes it right away."
 
       # Also when the run is cancelled, for example by stop-hetzner.yml
       - name: Delete the server after a failed deploy
