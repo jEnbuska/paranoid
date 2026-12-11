@@ -3,8 +3,8 @@
 # deploy/server/cloud-init.yaml, sets its firewall rules, and writes its UUID,
 # host, URL and expiry time to GITHUB_OUTPUT.
 #
-# Reads REPOSITORY and COMMIT (what the server fetches), RUN_ID, and the
-# settings settings.sh checked. upctl reads UPCLOUD_TOKEN from the
+# Reads REPOSITORY and COMMIT (what the server fetches), and the settings
+# settings.sh checked, RUN_ID among them. upctl reads UPCLOUD_TOKEN from the
 # environment. The token never reaches the server: it isn't in the user data,
 # the labels or any file.
 #

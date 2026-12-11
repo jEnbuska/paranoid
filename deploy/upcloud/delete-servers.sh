@@ -40,24 +40,16 @@
 # Nothing upctl returns is printed: a server's details can hold passwords.
 set -euo pipefail
 
-mode=${1:-}
+here=$(dirname "$0")
+# shellcheck source=deploy/ci/delete-mode.sh
+. "$here/../ci/delete-mode.sh"
+delete_mode '[0-9]+' "$@"
 hostname_pattern='^paranoid-[0-9]+$'
 disk_pattern='^paranoid-[0-9]+-OS$'
-case "$mode" in
-  all | finished) ;;
-  run)
-    [[ ${2:-} =~ ^[0-9]+$ ]] || {
-      echo "Usage: $0 run <run-id>" >&2
-      exit 2
-    }
-    hostname_pattern="^paranoid-$2\$"
-    disk_pattern="^paranoid-$2-OS\$"
-    ;;
-  *)
-    echo "Usage: $0 all | finished | run <run-id>" >&2
-    exit 2
-    ;;
-esac
+if [ "$mode" = run ]; then
+  hostname_pattern="^paranoid-$run\$"
+  disk_pattern="^paranoid-$run-OS\$"
+fi
 
 servers=$(upctl server list --output json)
 candidates=$(jq -r --arg pattern "$hostname_pattern" '

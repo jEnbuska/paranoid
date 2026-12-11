@@ -104,6 +104,7 @@ jobs:
           PLAN: ${{ vars.UPCLOUD_PLAN || 'STARTER-1xCPU-1GB' }}
           DEFAULT_PLAN: STARTER-1xCPU-1GB
           TEMPLATE: ${{ vars.UPCLOUD_TEMPLATE || 'Debian GNU/Linux 13 (Trixie)' }}
+          RUN_ID: ${{ github.run_id }}
         run: bash deploy/upcloud/settings.sh
 
       - name: Set up Node.js
@@ -141,7 +142,6 @@ jobs:
           UPCLOUD_TOKEN: ${{ secrets.UPCLOUD_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
         run: bash deploy/upcloud/create-server.sh
 
       # The server installs and builds the app first, which takes a few
@@ -155,17 +155,11 @@ jobs:
         env:
           URL: ${{ steps.create.outputs.url }}
           EXPIRES: ${{ steps.create.outputs.expires }}
-        run: |
-          shutdown=$(date -u -d "@$EXPIRES" '+%Y-%m-%d %H:%M UTC')
-          {
-            echo "## Paranoid is running"
-            echo
-            echo "**<$URL>**"
-            echo
-            echo "- It shuts down once $MAX_INVITES invites are finished, or at $shutdown at the latest. Chats that have started keep working after that."
-            echo "- It's a $PLAN server in $ZONE. The Clean up UpCloud workflow deletes it within about an hour of shutting down, and Stop UpCloud deletes it right away."
-            echo "- The most it can cost is \$$WORST_CASE_USD, before VAT."
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          bash deploy/ci/write-summary.sh --url "$URL" --expires "$EXPIRES"
+          --invites "$MAX_INVITES" --size "$PLAN" --region "$ZONE"
+          --cost "$WORST_CASE_USD"
+          --deleted-by "The Clean up UpCloud workflow deletes it within about an hour of shutting down, and Stop UpCloud deletes it right away."
 
       # Also when the run is cancelled, for example by stop-upcloud.yml
       - name: Delete the server after a failed deploy
