@@ -23,11 +23,11 @@ function recordSignaling(page: Page) {
     socket.on("framereceived", ({ payload }) => traffic.push(String(payload)));
   });
   page.on("request", (request) => {
-    if (!request.url().includes("/socket.io/")) return;
+    if (!request.url().includes("/api/socket.io/")) return;
     traffic.push(request.postData() ?? "");
   });
   page.on("response", async (response) => {
-    if (!response.url().includes("/socket.io/")) return;
+    if (!response.url().includes("/api/socket.io/")) return;
     traffic.push(await response.text().catch(() => ""));
   });
   return traffic;

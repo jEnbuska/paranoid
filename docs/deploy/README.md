@@ -61,7 +61,7 @@ The server gets its setup data from the deploy, [`deploy/server/cloud-init.yaml`
 - installs Node.js 24 and Caddy from pinned releases, after checking their checksums;
 - runs `pnpm install --frozen-lockfile` and builds the app with `VITE_SIGNALING_SERVER=/`, as a user of its own, with a temporary swap file on a server with less than 2 GB of memory;
 - starts the signaling server as a locked-down systemd service on `127.0.0.1` only, with `MAX_INVITES`. When it exits because its last invite is finished, the server powers off;
-- starts Caddy, which gets a Let's Encrypt certificate for `<ip-with-dashes>.sslip.io`, serves the app and passes `/socket.io/` and `/healthz` to the signaling server;
+- starts Caddy, which gets a Let's Encrypt certificate for `<ip-with-dashes>.sslip.io`, serves the app and passes `/api/` to the signaling server;
 - limits all outbound traffic to `MAX_EGRESS_MBIT` with `tc`.
 
 None of it is a provider's: a provider whose server starts the setup another way, or has to find its public address first, says so on its page.

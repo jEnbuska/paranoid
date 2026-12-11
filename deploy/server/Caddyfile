@@ -24,8 +24,9 @@
 	# Compresses responses, with zstd or gzip, whichever the browser accepts.
 	encode zstd gzip
 
-	# The signaling server's paths go to it, on this machine only.
-	@signaling path /socket.io/* /healthz
+	# Everything the signaling server serves is under /api, and goes to it, on
+	# this machine only.
+	@signaling path /api/*
 	handle @signaling {
 		reverse_proxy 127.0.0.1:8181
 	}

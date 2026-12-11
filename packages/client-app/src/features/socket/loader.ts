@@ -6,9 +6,11 @@ import { queryClient } from "~/query-client";
 import { socketQueryKey } from "~/features/socket/constants";
 import { createLoader } from "~/features/loader/utils";
 import { getInbox } from "~/features/socket/inbox.ts";
+import { SOCKET_IO_PATH } from "shared-lib/utils/api-paths";
 
 export async function createSocket(): Promise<AppSocket> {
   const socket: AppSocket = io(SIGNALING_SERVER, {
+    path: SOCKET_IO_PATH,
     reconnection: true,
     reconnectionAttempts: 30,
     reconnectionDelay: 2000, // Try to reconnect every 2 second's

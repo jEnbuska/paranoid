@@ -97,7 +97,7 @@ The server logs startup, connections, disconnections and handler errors. It neve
 
 With `MAX_INVITES` set, the server refuses to create an invite once it has created that many, and the person trying sees the error page. Opening an invite that already exists still works. Once the last invite is finished, however it ends, the server closes and exits with code 0, so a deployment can shut itself down. Chats already running keep going, because they don't use the server. Code 0 means only that; a crash, a startup error such as an invalid `MAX_INVITES`, or a signal exits with another code. The server only counts invites: nothing about who created which one is kept or logged.
 
-`GET /healthz` returns `200` with the body `ok`, for deploy and uptime checks. The response is constant, so it says nothing about the server's state, and health requests aren't logged. Other paths outside socket.io return `404`.
+`GET /api/healthz` returns `200` with the body `ok`, for deploy and uptime checks. The response is constant, so it says nothing about the server's state, and health requests aren't logged. Other paths outside socket.io, which is at `/api/socket.io/`, return `404`. Everything the server serves is under `/api`, so a reverse proxy can send `/api/*` to it and every other path to the client.
 
 The client reads these Vite env variables from [`packages/client-app/.env`](packages/client-app/.env):
 

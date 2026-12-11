@@ -77,8 +77,8 @@ async function readPort(
  * what these tests check.
  */
 async function routeSignaling(page: Page, port: number) {
-  await page.routeWebSocket(/\/socket\.io\//, (socket) => socket.close());
-  await page.route(/\/socket\.io\//, (route) => {
+  await page.routeWebSocket(/\/api\/socket\.io\//, (socket) => socket.close());
+  await page.route(/\/api\/socket\.io\//, (route) => {
     const url = new URL(route.request().url());
     url.port = String(port);
     return route.continue({ url: url.href });

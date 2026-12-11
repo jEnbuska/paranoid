@@ -18,6 +18,7 @@ import type {
   ServerToClientEvents,
 } from "shared-lib/types";
 import type { ServerSocket } from "./types.ts";
+import { SOCKET_IO_PATH } from "shared-lib/utils/api-paths";
 
 const port = Number(process.env.PORT || 8181);
 if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -37,8 +38,11 @@ const maxInvites = parseMaxInvites(process.env.MAX_INVITES);
 const httpServer = createServer(handleHttpRequest);
 const io = new Server<ClientToServerEvents<false>, ServerToClientEvents<false>>(
   httpServer,
-  // HTTP long-polling uses GET and POST. The client sends no cookies, so no credentials.
-  { cors: { origin: corsOrigins, methods: ["GET", "POST"] } },
+  {
+    path: SOCKET_IO_PATH,
+    // HTTP long-polling uses GET and POST. The client sends no cookies, so no credentials.
+    cors: { origin: corsOrigins, methods: ["GET", "POST"] },
+  },
 );
 
 httpServer.listen(port, host, () => {

@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Server } from "socket.io";
+import { SOCKET_IO_PATH } from "shared-lib/utils/api-paths";
 import { handleHttpRequest } from "../http-handler.ts";
 
 const allowedOrigin = "http://allowed.test";
@@ -13,6 +14,7 @@ describe("handleHttpRequest", () => {
   beforeAll(async () => {
     const httpServer = createServer(handleHttpRequest);
     io = new Server(httpServer, {
+      path: SOCKET_IO_PATH,
       cors: { origin: [allowedOrigin], methods: ["GET", "POST"] },
     });
     await new Promise<void>((resolve) => {
@@ -30,42 +32,50 @@ describe("handleHttpRequest", () => {
     vi.restoreAllMocks();
   });
 
-  it("answers GET /healthz with 200 ok", async () => {
-    const response = await fetch(`${baseUrl}/healthz`);
+  it("answers GET /api/healthz with 200 ok", async () => {
+    const response = await fetch(`${baseUrl}/api/healthz`);
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("ok");
   });
 
   it("ignores the query string", async () => {
-    const response = await fetch(`${baseUrl}/healthz?probe=1`);
+    const response = await fetch(`${baseUrl}/api/healthz?probe=1`);
     expect(response.status).toBe(200);
   });
 
   it("doesn't log health requests", async () => {
     const log = vi.spyOn(console, "log");
     const error = vi.spyOn(console, "error");
-    await fetch(`${baseUrl}/healthz`);
+    await fetch(`${baseUrl}/api/healthz`);
     expect(log).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });
 
-  it.each(["/", "/health", "/healthz/", "/healthzz", "/socket"])(
-    "answers %s with an empty 404",
-    async (path) => {
-      const response = await fetch(`${baseUrl}${path}`);
-      expect(response.status).toBe(404);
-      expect(await response.text()).toBe("");
-    },
-  );
+  it.each([
+    "/",
+    "/api",
+    "/api/",
+    "/api/health",
+    "/api/healthz/",
+    "/api/healthzz",
+    "/api/socket",
+    // The paths from before everything moved under /api
+    "/healthz",
+    "/socket.io/?EIO=4&transport=polling",
+  ])("answers %s with an empty 404", async (path) => {
+    const response = await fetch(`${baseUrl}${path}`);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("");
+  });
 
-  it("answers other methods on /healthz with 404", async () => {
-    const response = await fetch(`${baseUrl}/healthz`, { method: "POST" });
+  it("answers other methods on /api/healthz with 404", async () => {
+    const response = await fetch(`${baseUrl}/api/healthz`, { method: "POST" });
     expect(response.status).toBe(404);
   });
 
   it("leaves the socket.io polling handshake and CORS to socket.io", async () => {
     const response = await fetch(
-      `${baseUrl}/socket.io/?EIO=4&transport=polling`,
+      `${baseUrl}/api/socket.io/?EIO=4&transport=polling`,
       { headers: { Origin: allowedOrigin } },
     );
     expect(response.status).toBe(200);

@@ -42,7 +42,7 @@ export default defineConfig({
           name: "signaling",
           command: "pnpm --filter signaling-server start",
           cwd: repositoryRoot,
-          url: `http://localhost:${signalingPort}/healthz`,
+          url: `http://localhost:${signalingPort}/api/healthz`,
           env: { PORT: String(signalingPort), CORS_ORIGINS: clientOrigin },
           reuseExistingServer: false,
           gracefulShutdown: { signal: "SIGTERM", timeout: 2_000 },
