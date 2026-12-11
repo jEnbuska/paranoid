@@ -11,6 +11,7 @@
     "dev": "pnpm -r --parallel run dev",
     "test": "pnpm -r run test && node --test \"scripts/**/*.test.mts\"",
     "check:deploy-docs": "node scripts/check-deploy-docs.mts",
+    "check:secret-prints": "node scripts/check-secret-prints.mts",
     "test:e2e": "pnpm --filter e2e test:e2e",
     "typecheck": "pnpm -r run typecheck",
     "lint": "oxlint",
