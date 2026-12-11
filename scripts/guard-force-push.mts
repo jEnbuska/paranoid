@@ -109,21 +109,63 @@ function deny(reason: string): never {
 
 type Lexed = { segments: string[][]; plain: boolean };
 
+/** A heredoc whose body starts after the line it's on. */
+type Heredoc = { delimiter: string; stripTabs: boolean; data: boolean };
+
+/** Commands that only print or save a heredoc's body, never run it. */
+const heredocReaders = new Set(["cat", "tee"]);
+
+/**
+ * Where the bodies of the heredocs started on the line that ends at `start`
+ * end, so the lexer can skip them, or `start` if one of them isn't plain data.
+ * A body is data, not commands, when it feeds `cat` or `tee` without a pipe,
+ * and can't run a command substitution: its delimiter is quoted, or it has no
+ * `$(` or backtick. A body that could run something is lexed as commands.
+ */
+function skipHeredocs(command: string, start: number, heredocs: Heredoc[]) {
+  let position = start;
+  for (const { delimiter, stripTabs, data } of heredocs) {
+    let body = "";
+    let end = command.length;
+    while (position < command.length) {
+      const newline = command.indexOf("\n", position);
+      const lineEnd = newline === -1 ? command.length : newline;
+      const line = command.slice(position, lineEnd);
+      position = lineEnd + 1;
+      if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) {
+        end = lineEnd;
+        break;
+      }
+      body += `${line}\n`;
+    }
+    if (!data && (body.includes("$(") || body.includes("`"))) return start;
+    position = Math.min(end + 1, command.length);
+  }
+  return position;
+}
+
 /**
  * Splits a shell command into the words of each simple command, the way bash
  * would before running it. `plain` is false when the command has anything
  * besides one simple command with literal words: an operator, redirection,
- * subshell, expansion or substitution. Returns undefined for a quote that
- * isn't closed.
+ * heredoc, subshell, expansion or substitution. Returns undefined for a quote
+ * that isn't closed.
  */
 function lex(command: string): Lexed | undefined {
   const segments: string[][] = [];
   let words: string[] = [];
   let word: string | undefined;
   let plain = true;
+  // The first word of the simple command, which redirections don't end
+  let head: string | undefined;
+  let heredocs: Heredoc[] = [];
+  let skippable = true;
 
   const endWord = () => {
-    if (word !== undefined) words.push(word);
+    if (word !== undefined) {
+      words.push(word);
+      head ??= word;
+    }
     word = undefined;
   };
   const endSegment = () => {
@@ -136,9 +178,48 @@ function lex(command: string): Lexed | undefined {
     const c = command[i]!;
     if (c === " " || c === "\t") {
       endWord();
+    } else if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
+      endWord();
+      plain = false;
+      let j = i + 2;
+      const stripTabs = command[j] === "-";
+      if (stripTabs) j++;
+      while (command[j] === " " || command[j] === "\t") j++;
+      let delimiter = "";
+      let quoted = false;
+      while (j < command.length && !" \t\n;&|()<>".includes(command[j]!)) {
+        const d = command[j]!;
+        if (d === "'" || d === '"') {
+          const end = command.indexOf(d, j + 1);
+          if (end === -1) return undefined;
+          delimiter += command.slice(j + 1, end);
+          quoted = true;
+          j = end + 1;
+        } else if (d === "\\") {
+          delimiter += command[j + 1] ?? "";
+          quoted = true;
+          j += 2;
+        } else {
+          delimiter += d;
+          j++;
+        }
+      }
+      if (delimiter === "") return undefined;
+      const lineEnd = command.indexOf("\n", j);
+      const rest = command.slice(j, lineEnd === -1 ? undefined : lineEnd);
+      const reader = head !== undefined && heredocReaders.has(basename(head));
+      if (!reader || rest.includes("|")) skippable = false;
+      heredocs.push({ delimiter, stripTabs, data: quoted });
+      i = j - 1;
     } else if ("\n;&|()<>".includes(c)) {
       endSegment();
       plain = false;
+      if (c !== "<" && c !== ">") head = undefined;
+      if (c === "\n" && heredocs.length > 0) {
+        if (skippable) i = skipHeredocs(command, i + 1, heredocs) - 1;
+        heredocs = [];
+        skippable = true;
+      }
     } else if (c === "#" && word === undefined) {
       while (i + 1 < command.length && command[i + 1] !== "\n") i++;
     } else if (c === "'") {

@@ -162,6 +162,19 @@ describe("guard-force-push.mts", () => {
         allows(command, { pr: null });
       }
     });
+
+    it("heredocs that only write text about force-pushes", () => {
+      for (const command of [
+        "cat > notes.md <<'EOF'\nDon't run git push --force here.\nEOF",
+        'cat <<"EOF" > notes.md\nit\'s `git push --force`\nEOF',
+        "mkdir -p docs && cat > docs/a.md <<'EOF'\nDon't push.\nEOF\necho done",
+        "tee notes.md <<-'EOF' >/dev/null\n\tgit push --force, isn't it\n\tEOF",
+        "cat > a.md <<EOF\nNo substitution, so it's text: git push -f\nEOF",
+        'git commit -m "$(cat <<\'EOF\'\n165 Don\'t force-push\nEOF\n)"',
+      ]) {
+        allows(command, { pr: null });
+      }
+    });
   });
 
   describe("denies", () => {
@@ -312,6 +325,17 @@ describe("guard-force-push.mts", () => {
         "git push --force-with-lease\ngit push --force",
       ]) {
         denies(command, /isn't a plain `git push`/);
+      }
+    });
+
+    it("a force-push in a heredoc that runs, or after one", () => {
+      for (const command of [
+        "bash <<'EOF'\ngit push --force\nEOF",
+        "cat <<'EOF' | sh\ngit push --force\nEOF",
+        "cat > a.md <<EOF\n$(git push --force)\nEOF",
+        "cat > a.md <<'EOF'\ntext\nEOF\ngit push --force",
+      ]) {
+        denies(command, /isn't a plain `git push`|forces the push/);
       }
     });
 
