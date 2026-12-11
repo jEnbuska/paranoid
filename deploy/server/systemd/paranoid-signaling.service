@@ -1,17 +1,12 @@
 # Runs the signaling server (packages/signaling-server) on 127.0.0.1:8181,
-# behind Caddy, as a throwaway user with no privileges, and powers the machine
-# off once its last invite is finished. setup.sh installs it into
-# /etc/systemd/system and enables it.
+# behind Caddy, as a throwaway user with no privileges. setup.sh installs it
+# into /etc/systemd/system and enables it.
 
 [Unit]
 Description=Paranoid signaling server
 # Starts once the network is up and the egress limit is in place.
 After=network-online.target paranoid-egress.service
 Wants=network-online.target
-# The server exits with code 0 only once its last invite is finished
-# (MAX_INVITES), and then the whole machine powers off. Any other exit, a
-# signal included, counts as a failure, so stopping the service doesn't.
-SuccessAction=poweroff
 # At most 5 starts in 60 seconds. A server that keeps crashing stays stopped
 # instead of restarting forever.
 StartLimitIntervalSec=60
@@ -23,10 +18,10 @@ Type=exec
 WorkingDirectory=/opt/paranoid/app/packages/signaling-server
 # Node.js runs the TypeScript directly, with type stripping.
 ExecStart=/opt/paranoid/node/bin/node src/server.ts
-# PORT, HOST, CORS_ORIGINS and MAX_INVITES, written by setup.sh
+# PORT, HOST and CORS_ORIGINS, written by setup.sh
 EnvironmentFile=/etc/paranoid/signaling.env
 Environment=NODE_ENV=production
-# Restarts after a crash, 2 seconds later, but not after a clean exit.
+# Restarts after a crash, 2 seconds later.
 Restart=on-failure
 RestartSec=2s
 
