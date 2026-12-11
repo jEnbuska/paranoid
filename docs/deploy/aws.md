@@ -35,7 +35,7 @@ No secrets. The workflows sign in to AWS with GitHub's OIDC token, which AWS tru
 | `AWS_REGION`             | Repository              | The region the server runs in: `eu-north-1`, `eu-central-1` or `eu-west-1`.                                                | Optional | `eu-north-1` | [Step 6](#6-optional-settings)        |
 | `AWS_INSTANCE_TYPE`      | Repository              | The server's size: `t4g.micro`, `t4g.small`, `t3.micro` or `t3.small`.                                                     | Optional | `t4g.micro`  | [Step 6](#6-optional-settings)        |
 
-None of them is a secret. The IDs are environment variables, so only jobs in their environment can read them, and the setup script in [step 4](#4-run-the-one-time-setup) prints the commands that set them. The region and the size are repository variables, like the [shared ones](README.md#shared-repository-variables).
+None of them is a secret. The IDs are environment variables, so only jobs in their environment can read them, and [step 4](#the-values-for-step-5) ends with the value of each. The region and the size are repository variables, like the [shared ones](README.md#shared-repository-variables).
 
 ## Contents
 
@@ -44,7 +44,7 @@ None of them is a secret. The IDs are environment variables, so only jobs in the
 3. [Fork the repository](#1-fork-the-repository)
 4. [Sign up for AWS](#2-sign-up-for-aws)
 5. [Prepare the account](#3-prepare-the-account)
-6. [Run the one-time setup](#4-run-the-one-time-setup)
+6. [Do the one-time setup in the console](#4-do-the-one-time-setup-in-the-console)
 7. [Connect your fork to AWS](#5-connect-your-fork-to-aws)
 8. [Optional settings](#6-optional-settings)
 9. [Start a server](#7-start-a-server)
@@ -69,14 +69,15 @@ None of them is a secret. The IDs are environment variables, so only jobs in the
 - **IAM:** AWS's system of logins and permissions. An **IAM role** is a set of permissions that someone or something can take on for a while, without a password.
 - **OIDC (OpenID Connect):** the way GitHub Actions proves to AWS which repository, branch and environment a run belongs to. AWS then lets the run take on a role for an hour at most.
 - **EventBridge Scheduler:** an AWS service that does something at a set time. Here it terminates a server at the end of its lifetime, in case the server didn't power itself off.
-- **CloudShell:** a command line in your browser, inside the console, already signed in to your account. You run the setup script there, so you don't install anything.
+- **ARN:** the full name AWS gives a resource, such as `arn:aws:iam::<account-id>:role/paranoid-deploy` for a role. It isn't a secret.
+- **Policy:** a JSON document. A role's **trust policy** says who may take it on, and its **permissions policy** what it may do. This guide gives each one, for you to paste into the console.
 - **AWS Budgets:** emails you when your costs pass an amount you choose.
 - **GitHub environment:** a named set of rules in your fork for the workflow runs that use it: which branches may use it, and who must approve a run before it starts. Here there are two, both for `main` only: `aws` for deploys, which wait for your approval, and `aws-cleanup` for stopping and cleaning up, which don't.
 - **Required reviewer:** someone who must click **Approve** before a run that uses the environment starts. Here it's you.
 
 ## 1. Fork the repository
 
-1. Open [github.com/jEnbuska/paranoid](https://github.com/jEnbuska/paranoid) and click **Fork**, then **Create fork**. Keep the fork **public**: the setup script looks it up on GitHub without signing in, and the server downloads its code from it.
+1. Open [github.com/jEnbuska/paranoid](https://github.com/jEnbuska/paranoid) and click **Fork**, then **Create fork**. Keep the fork **public**: the server downloads its code from it, and [step 5](#5-connect-your-fork-to-aws) says why its protections need it.
 2. In your fork, open the **Actions** tab. GitHub turns workflows off in new forks: click **I understand my workflows, go ahead and enable them**.
 
 You should see the workflows **Deploy to AWS**, **Stop AWS** and **Clean up AWS** in the list on the left.
@@ -106,40 +107,357 @@ The root user can do everything, so give it a second factor before anything else
 2. Under **Multi-factor authentication (MFA)**, click **Assign MFA device**, and follow the steps for a passkey, a security key or an authenticator app.
 3. On the same page, under **Access keys**, there should be none. Don't create one: nothing in this guide needs one.
 
-## 4. Run the one-time setup
+## 4. Do the one-time setup in the console
 
-The script [`deploy/aws/bootstrap.sh`](../../deploy/aws/bootstrap.sh) creates everything the workflows need, in one region. Nothing it creates costs anything while no server runs. You run it in CloudShell, so you don't install anything.
+You create everything the workflows need by hand, in the console, once. Nothing here costs anything while no server runs, and nothing here creates an access key, a password or any other secret. It takes about half an hour.
 
-1. In the console, choose the region **Europe (Stockholm) eu-north-1** at the top right.
-2. Click the **CloudShell** icon (a square with `>_`) in the top bar, or search for CloudShell. Wait until you see a prompt, which takes a minute the first time.
-3. Copy your fork and run the script, with your fork's name and the email address for budget alerts:
+Where a step gives a policy, it's JSON for the console's JSON editor. Copy it whole, then replace every `<…>` placeholder, angle brackets included, with your own value from the table below. Leave the rest as it is: every line limits what the role can do.
 
-   ```bash
-   git clone https://github.com/<owner>/<repo>.git paranoid
-   ```
+### The values you'll fill in
 
-   ```bash
-   cd paranoid && AWS_REGION=eu-north-1 bash deploy/aws/bootstrap.sh <owner>/<repo> <your-email>
-   ```
+Find these first and keep them at hand. None of them is a secret.
 
-   For another region, change `AWS_REGION` to `eu-central-1` (Frankfurt) or `eu-west-1` (Ireland).
+| Placeholder           | What it is                                        | Where to find it                                                                                                                                                                            |
+| --------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<region>`            | The region the servers run in                     | Choose it at the top right of the console now, and keep it there for this whole step: **Europe (Stockholm) eu-north-1** by default, or `eu-central-1` (Frankfurt) or `eu-west-1` (Ireland). |
+| `<account-id>`        | Your AWS account's ID, 12 digits                  | Click your account name at the top right of the console. **Account ID** is in the menu, with a copy button. Leave out the dashes.                                                           |
+| `<owner>` / `<repo>`  | Your fork's owner and name                        | Open `https://api.github.com/repos/<owner>/<repo>` in your browser, with your fork's name. Use them exactly as its `"full_name"` writes them, capitals included.                            |
+| `<owner-id>`          | Your GitHub account's numeric ID                  | On the same page, the `"id"` inside `"owner"`.                                                                                                                                              |
+| `<repo-id>`           | Your fork's numeric ID                            | On the same page, the first `"id"`, near the top, outside `"owner"`.                                                                                                                        |
+| `<vpc-id>`            | The region's default network, `vpc-` and a number | You get it in [The security group](#the-security-group).                                                                                                                                    |
+| `<security-group-id>` | Paranoid's firewall, `sg-` and a number           | You get it in [The security group](#the-security-group).                                                                                                                                    |
 
-4. The script says what it created, and ends with the commands for the next step: first the two environments, then the IDs in them, like these with your account's values, then the region and the log retention:
+The two GitHub IDs never change, even if you rename your fork, so a fork that someone else creates later under your old name can't take on your roles.
 
-   ```text
-   gh variable set AWS_ROLE_ARN --env aws --repo <owner>/<repo> --body arn:aws:iam::<account-id>:role/paranoid-deploy
-   gh variable set AWS_SCHEDULER_ROLE_ARN --env aws --repo <owner>/<repo> --body arn:aws:iam::<account-id>:role/paranoid-scheduler
-   gh variable set AWS_SECURITY_GROUP_ID --env aws --repo <owner>/<repo> --body sg-<id>
-   gh variable set AWS_ROLE_ARN --env aws-cleanup --repo <owner>/<repo> --body arn:aws:iam::<account-id>:role/paranoid-cleanup
-   ```
+### The OIDC provider for GitHub
 
-   Keep it all for the next step. None of it is a secret.
+This lets your AWS account trust the tokens GitHub Actions gives each job.
 
-5. AWS Budgets emails you to confirm the alert address only if it's new to AWS. Check your inbox.
+1. In the console, search for **IAM** and open it. In the menu on the left, click **Identity providers**.
+2. If the list already has `token.actions.githubusercontent.com`, something else in your account uses it already. Don't create a second one, and don't tag it: click it, and under **Audiences**, check that `sts.amazonaws.com` is there. If it isn't, click **Actions** → **Add audience**, enter `sts.amazonaws.com` and click **Add audiences**. Then go on to the next part.
+3. Otherwise, click **Add provider** and fill in:
+   - **Provider type:** **OpenID Connect**;
+   - **Provider URL:** `https://token.actions.githubusercontent.com`;
+   - **Audience:** `sts.amazonaws.com`;
+   - under **Add tags**, the key `app` and the value `paranoid`.
+4. Click **Add provider**.
 
-Running the script again is safe: it fixes anything that's different and creates only what's missing. Run it again after you rename your fork, or to change the region or the budget (`BUDGET_USD=10` before `bash`, default 5).
+You should see `token.actions.githubusercontent.com` in **Identity providers**, of type **OpenID Connect**, and on its page the audience `sts.amazonaws.com`.
 
-What it created, all named `paranoid`, is listed in [The credentials](#the-credentials).
+### The security group
+
+The firewall that lets in web traffic, and nothing else.
+
+1. Search for **EC2** and open it. Check the region at the top right. In the menu on the left, click **Network & Security** → **Security Groups**, then **Create security group**.
+2. Under **Basic details**:
+   - **Security group name:** `paranoid`;
+   - **Description:** `Paranoid: HTTPS, and HTTP for Let's Encrypt, only`;
+   - **VPC:** leave the one that's chosen, marked **(default)**.
+3. Under **Inbound rules**, click **Add rule** twice:
+   - **Type** **HTTP** (TCP port 80, for Let's Encrypt and the redirect to HTTPS), **Source** **Anywhere-IPv4** (`0.0.0.0/0`);
+   - **Type** **HTTPS** (TCP port 443), **Source** **Anywhere-IPv4**.
+
+   Add nothing else: no SSH. The console warns that `0.0.0.0/0` lets in every IP address. For a public website, that's what you want.
+
+4. Under **Outbound rules**, leave the one rule there, **All traffic** to `0.0.0.0/0`: the server downloads its code, Node.js and Caddy, and talks to Let's Encrypt.
+5. Under **Tags**, click **Add new tag**: key `app`, value `paranoid`.
+6. Click **Create security group**.
+
+You should see the group's page, with two inbound rules, HTTP and HTTPS from `0.0.0.0/0`. Copy its **Security group ID**, `sg-…`, which is `<security-group-id>`, and its **VPC ID**, `vpc-…`, which is `<vpc-id>`.
+
+If the **VPC** box in step 2 is empty, the region has no default network: search for **VPC**, click **Your VPCs** → **Actions** → **Create default VPC** → **Create default VPC**, and start this part again.
+
+### The schedule group
+
+Each deploy puts its backstop schedule in this group.
+
+1. Search for **Amazon EventBridge** and open it. Check the region at the top right. In the menu on the left, click **Scheduler** → **Schedule groups**, then **Create schedule group**.
+2. **Name:** `paranoid`. Under **Tags**, add the key `app` and the value `paranoid`.
+3. Click **Create schedule group**.
+
+You should see `paranoid` in **Schedule groups**, with no schedules.
+
+### The roles
+
+There are three roles, all made the same way. Each has a trust policy, which says who may take it on, and one inline policy, which says what it may do.
+
+1. In **IAM**, click **Roles** → **Create role**.
+2. **Trusted entity type:** **Custom trust policy**. Select everything in the editor below it, delete it, and paste the role's trust policy from below, with your values. Click **Next**.
+3. On **Add permissions**, choose nothing. Click **Next**.
+4. **Role name** and **Description:** from below. Under **Add tags**, click **Add new tag**: key `app`, value `paranoid`. Click **Create role**.
+5. In the list of roles, click the new role. On its **Permissions** tab, click **Add permissions** → **Create inline policy**.
+6. Click **JSON** at the top right of the **Policy editor**. Select everything in it, delete it, and paste the role's permissions policy from below, with your values. Click **Next**.
+7. **Policy name:** the role's name. Click **Create policy**.
+
+If the editor shows an error or a warning, a placeholder probably still has its angle brackets, or a quote got lost while you replaced it. Fix it before you go on.
+
+#### paranoid-scheduler
+
+EventBridge Scheduler takes on this role to terminate a server at the end of its lifetime. Only schedules in your account's `paranoid` group can use it, and it can only terminate Paranoid's servers.
+
+**Role name:** `paranoid-scheduler`. **Description:** `Paranoid: terminates an instance when its lifetime is over`.
+
+Trust policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "Service": "scheduler.amazonaws.com" },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "aws:SourceAccount": "<account-id>",
+          "aws:SourceArn": "arn:aws:scheduler:<region>:<account-id>:schedule-group/paranoid"
+        }
+      }
+    }
+  ]
+}
+```
+
+Permissions policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TerminateTheAppsInstances",
+      "Effect": "Allow",
+      "Action": "ec2:TerminateInstances",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:instance/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/app": "paranoid" } }
+    }
+  ]
+}
+```
+
+#### paranoid-deploy
+
+**Deploy to AWS** takes on this role. Only jobs of your fork in its `aws` environment can, which only `main` may use and which waits for your approval. It can only start and terminate Paranoid's servers, and create and delete their backstop schedules.
+
+**Role name:** `paranoid-deploy`. **Description:** `Paranoid: GitHub Actions starts and terminates the app's instances`.
+
+Trust policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": "repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:aws"
+        }
+      }
+    }
+  ]
+}
+```
+
+Permissions policy. Every statement is limited to your region, and to Paranoid's resources wherever AWS can tell them apart. `136693071363` is Debian's own AWS account, which publishes Debian's images: leave it as it is.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LaunchOnlyTaggedSmallInstancesWithIMDSv2",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/app": "paranoid",
+          "ec2:MetadataHttpTokens": "required",
+          "ec2:InstanceType": ["t3.micro", "t3.small", "t4g.micro", "t4g.small"]
+        }
+      }
+    },
+    {
+      "Sid": "LaunchOnlyTaggedVolumes",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:volume/*",
+      "Condition": { "StringEquals": { "aws:RequestTag/app": "paranoid" } }
+    },
+    {
+      "Sid": "LaunchInTheDefaultVpc",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": [
+        "arn:aws:ec2:<region>:<account-id>:subnet/*",
+        "arn:aws:ec2:<region>:<account-id>:network-interface/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:Vpc": "arn:aws:ec2:<region>:<account-id>:vpc/<vpc-id>"
+        }
+      }
+    },
+    {
+      "Sid": "LaunchWithTheSecurityGroup",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:security-group/<security-group-id>"
+    },
+    {
+      "Sid": "LaunchOnlyDebianImages",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:<region>::image/*",
+      "Condition": { "StringEquals": { "ec2:Owner": "136693071363" } }
+    },
+    {
+      "Sid": "TagOnlyWhileLaunching",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": [
+        "arn:aws:ec2:<region>:<account-id>:instance/*",
+        "arn:aws:ec2:<region>:<account-id>:volume/*",
+        "arn:aws:ec2:<region>:<account-id>:network-interface/*"
+      ],
+      "Condition": { "StringEquals": { "ec2:CreateAction": "RunInstances" } }
+    },
+    {
+      "Sid": "TerminateOnlyTheAppsInstances",
+      "Effect": "Allow",
+      "Action": "ec2:TerminateInstances",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:instance/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/app": "paranoid" } }
+    },
+    {
+      "Sid": "DescribeHasNoResourceLevelPermissions",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInstances",
+        "ec2:DescribeImages",
+        "ec2:DescribeSubnets"
+      ],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "<region>" } }
+    },
+    {
+      "Sid": "FindTheLatestDebianImage",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:<region>::parameter/aws/service/debian/release/13/latest/*"
+    },
+    {
+      "Sid": "CreateAndDeleteTheBackstopSchedules",
+      "Effect": "Allow",
+      "Action": ["scheduler:CreateSchedule", "scheduler:DeleteSchedule"],
+      "Resource": "arn:aws:scheduler:<region>:<account-id>:schedule/paranoid/*"
+    },
+    {
+      "Sid": "LetTheSchedulerUseItsRole",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::<account-id>:role/paranoid-scheduler",
+      "Condition": {
+        "StringEquals": { "iam:PassedToService": "scheduler.amazonaws.com" }
+      }
+    }
+  ]
+}
+```
+
+The instance types are the ones in [`deploy/aws/prices.json`](../../deploy/aws/prices.json), so the cost check always has a price for the type the role allows.
+
+#### paranoid-cleanup
+
+**Stop AWS** and **Clean up AWS** take on this role. Only jobs of your fork in its `aws-cleanup` environment can, which only `main` may use and which has no reviewer, so they never wait. It can only list instances, terminate Paranoid's and delete their backstop schedules: nothing that starts a server or costs money.
+
+**Role name:** `paranoid-cleanup`. **Description:** `Paranoid: GitHub Actions terminates the app's instances`.
+
+Trust policy, the same as the deploy role's but for `aws-cleanup`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": "repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:aws-cleanup"
+        }
+      }
+    }
+  ]
+}
+```
+
+Permissions policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TerminateOnlyTheAppsInstances",
+      "Effect": "Allow",
+      "Action": "ec2:TerminateInstances",
+      "Resource": "arn:aws:ec2:<region>:<account-id>:instance/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/app": "paranoid" } }
+    },
+    {
+      "Sid": "DescribeHasNoResourceLevelPermissions",
+      "Effect": "Allow",
+      "Action": "ec2:DescribeInstances",
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "<region>" } }
+    },
+    {
+      "Sid": "DeleteTheBackstopSchedules",
+      "Effect": "Allow",
+      "Action": "scheduler:DeleteSchedule",
+      "Resource": "arn:aws:scheduler:<region>:<account-id>:schedule/paranoid/*"
+    }
+  ]
+}
+```
+
+You should see the three roles in **IAM** → **Roles** when you search for `paranoid`. Each one's **Permissions** tab shows one policy, of type **Customer inline**, and its **Trust relationships** tab the trust policy you pasted, with your values and no `<` or `>` left.
+
+### The budget alert
+
+A late warning, for your whole account: AWS checks costs a few times a day, so an alert can come hours after the cost.
+
+1. Search for **Billing and Cost Management** and open it. In the menu on the left, click **Budgets** → **Create budget**.
+2. Choose **Use a template (simplified)** and the template **Monthly cost budget**.
+3. **Budget name:** `paranoid`. **Enter your budgeted amount:** `5`, in US dollars. **Email recipients:** your email address.
+4. Click **Create budget**.
+
+You should see `paranoid` in **Budgets**, with an amount of $5.00. AWS emails you when the month's costs pass 85% and 100% of it, or are forecast to pass 100%. If your address is new to AWS, AWS emails you first to confirm it: check your inbox.
+
+### The values for step 5
+
+Your fork needs four IDs, each in the environment whose jobs use it, and the region. Find each ARN on the role's page in **IAM** → **Roles**, under **Summary** → **ARN**, with a copy button.
+
+| Variable                 | Where it goes in step 5       | Value                                               |
+| ------------------------ | ----------------------------- | --------------------------------------------------- |
+| `AWS_ROLE_ARN`           | The `aws` environment         | `arn:aws:iam::<account-id>:role/paranoid-deploy`    |
+| `AWS_SCHEDULER_ROLE_ARN` | The `aws` environment         | `arn:aws:iam::<account-id>:role/paranoid-scheduler` |
+| `AWS_SECURITY_GROUP_ID`  | The `aws` environment         | `<security-group-id>`, `sg-…`                       |
+| `AWS_ROLE_ARN`           | The `aws-cleanup` environment | `arn:aws:iam::<account-id>:role/paranoid-cleanup`   |
+| `AWS_REGION`             | A repository variable         | `<region>`, if it isn't `eu-north-1`                |
+
+None of them is a secret: an ARN or an ID alone lets no one in.
 
 ## 5. Connect your fork to AWS
 
@@ -151,13 +469,9 @@ Your fork is public, so everyone can see its workflow runs and their logs, and a
 
 Keep your fork public, as step 1 says. GitHub offers required reviewers only on public repositories, unless you pay for GitHub Enterprise. A private copy on GitHub Pro or Team can still limit the environments to `main`, but deploys then don't wait for anyone's approval. On GitHub Free, a private repository has no environments at all, so neither protection works. See [Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
 
-With [`gh`](https://cli.github.com) signed in to your GitHub account on your own computer, you can run the commands the setup script printed, in the order it printed them. Or follow the clicks below in GitHub's website. Either way, the environments come first, because the IDs go in them.
+All of this is in GitHub's website. The environments come first, because the IDs go in them.
 
 ### The environments
-
-With `gh`: the four `gh api` commands. The first one makes you the `aws` environment's required reviewer: `gh api user --jq .id` looks up your GitHub user ID.
-
-In GitHub's website:
 
 1. **The `aws` environment:** in your fork, go to **Settings** → **Environments** → **New environment**, name it `aws` and click **Configure environment**. Then:
    1. Tick **Required reviewers**, type your own GitHub username in the box and choose yourself.
@@ -168,27 +482,21 @@ In GitHub's website:
 
 ### The IDs in them
 
-AWS needs no secret, only the IDs of what the setup script created. Each goes in the environment whose jobs use it, so no other job can read it. `AWS_ROLE_ARN` has a different value in each: the deploy role in `aws`, and the cleanup role, which can only delete, in `aws-cleanup`.
+AWS needs no secret, only the IDs of what you created in step 4, from [the table at its end](#the-values-for-step-5). Each goes in the environment whose jobs use it, so no other job can read it. `AWS_ROLE_ARN` has a different value in each: the deploy role in `aws`, and the cleanup role, which can only delete, in `aws-cleanup`.
 
-With `gh`: the four `gh variable set … --env` commands, then `gh variable set AWS_REGION`.
-
-In GitHub's website:
-
-1. In **Settings** → **Environments** → **aws**, under **Environment variables**, click **Add environment variable** for each of `AWS_ROLE_ARN`, `AWS_SCHEDULER_ROLE_ARN` and `AWS_SECURITY_GROUP_ID`, with the value after `--body` in the commands for `--env aws`, and click **Add variable**.
-2. In **Settings** → **Environments** → **aws-cleanup**, add `AWS_ROLE_ARN` the same way, with the value from the command for `--env aws-cleanup`: the cleanup role.
-3. In **Settings** → **Secrets and variables** → **Actions** → **Variables** tab, click **New repository variable** and add `AWS_REGION`, with the region the script printed.
+1. In **Settings** → **Environments** → **aws**, under **Environment variables**, click **Add environment variable** for each of `AWS_ROLE_ARN` (the deploy role), `AWS_SCHEDULER_ROLE_ARN` and `AWS_SECURITY_GROUP_ID`, with its value from the table, and click **Add variable**.
+2. In **Settings** → **Environments** → **aws-cleanup**, add `AWS_ROLE_ARN` the same way, with the cleanup role's ARN.
+3. In **Settings** → **Secrets and variables** → **Actions** → **Variables** tab, click **New repository variable** and add `AWS_REGION`, with the region you chose. Skip this if it's `eu-north-1`, the default.
 
 ### Log retention
 
-With `gh`: the last `gh api` command, `artifact-and-log-retention`.
-
-In GitHub's website: go to **Settings** → **Actions** → **General**. Under **Check, workflow run, status, artifact and log retention**, enter `1` and click **Save**.
+Go to **Settings** → **Actions** → **General**. Under **Check, workflow run, status, artifact and log retention**, enter `1` and click **Save**.
 
 ### What you should see
 
 - **Settings** → **Environments** → **aws**: **Required reviewers** with your username, the branch rule `main`, and three environment variables;
 - **Settings** → **Environments** → **aws-cleanup**: the branch rule `main`, no reviewers, and one environment variable, `AWS_ROLE_ARN`;
-- **Settings** → **Secrets and variables** → **Actions** → **Variables**: the repository variable `AWS_REGION`;
+- **Settings** → **Secrets and variables** → **Actions** → **Variables**: the repository variable `AWS_REGION`, unless you kept `eu-north-1`;
 - **Settings** → **Actions** → **General**: a retention of 1 day.
 
 There are no secrets to add.
@@ -206,7 +514,9 @@ gh variable set AWS_INSTANCE_TYPE --body t4g.small --repo <owner>/<repo>
 | Name                | Default      | What it does                                                                                                                                            |
 | ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AWS_INSTANCE_TYPE` | `t4g.micro`  | Instance type: `t4g.micro` or `t4g.small` (Arm), `t3.micro` or `t3.small` (Intel). `t4g.nano` isn't allowed: it has too little memory to build the app. |
-| `AWS_REGION`        | `eu-north-1` | Set by the setup script. To change it, run the script again with the new `AWS_REGION`, and set the variable to the same region.                         |
+| `AWS_REGION`        | `eu-north-1` | The region you chose in step 4. To change it, see below.                                                                                                |
+
+To change the region, do the region's parts of [step 4](#4-do-the-one-time-setup-in-the-console) again in the new one: create the security group and the schedule group there, and edit the three roles' policies (**Permissions** tab → the policy → **Edit**, and **Trust relationships** → **Edit trust policy** for the scheduler's) to the new `<region>`, `<vpc-id>` and `<security-group-id>`. Then set `AWS_REGION` and the `aws` environment's `AWS_SECURITY_GROUP_ID` to the new values, and delete the old region's security group and schedule group.
 
 The **Deploy to AWS** workflow's inputs win over the variables, and the variables over the defaults.
 
@@ -269,7 +579,7 @@ Checked on 2026-11-20 in AWS's price lists, the data behind its [EC2 pricing](ht
 
 ### Budget alert
 
-The setup script created a budget called `paranoid` of $5 a month. AWS emails you when the month's costs pass 80% of it, or are forecast to pass 100%. It covers your whole account. It's a late warning only: AWS updates costs a few times a day, so an alert can come hours after the cost. To change the amount, run the setup script again with `BUDGET_USD=<dollars>` before `bash`. See it in the console under **Billing and Cost Management** → **Budgets**.
+Step 4 created a budget called `paranoid` of $5 a month. AWS emails you when the month's costs pass 85% or 100% of it, or are forecast to pass 100%. It covers your whole account. It's a late warning only: AWS updates costs a few times a day, so an alert can come hours after the cost. See it, or change the amount, in the console under **Billing and Cost Management** → **Budgets** → `paranoid` → **Edit**.
 
 ### Where to see the bill
 
@@ -313,7 +623,7 @@ There's no secret: nothing in your fork, its environments or its variables can g
 - **The server has no credentials at all:** no role, and no secret in its setup data. It powers itself off, and that terminates it.
 - **Public logs hold nothing secret.** There's no secret for a workflow to print. The logs show the server's URL and IP address, instance IDs, and your AWS account ID inside the role names, which AWS doesn't treat as secret either. They're deleted after a day.
 
-The setup script created, in the region you chose: the security group `paranoid` (inbound TCP 80 and 443 only; no SSH), the schedule group `paranoid`; and for the whole account: the roles `paranoid-deploy`, `paranoid-cleanup` and `paranoid-scheduler`, the OIDC provider `token.actions.githubusercontent.com` (unless your account had one already) and the budget `paranoid`.
+Step 4 created, in the region you chose: the security group `paranoid` (inbound TCP 80 and 443 only; no SSH), the schedule group `paranoid`; and for the whole account: the roles `paranoid-deploy`, `paranoid-cleanup` and `paranoid-scheduler`, the OIDC provider `token.actions.githubusercontent.com` (unless your account had one already) and the budget `paranoid`. To see what a role may do, open it in **IAM** → **Roles**: its **Trust relationships** and **Permissions** tabs show the policies you pasted.
 
 **If something looks wrong,** for example an instance you didn't start: run **Stop AWS**, then in your fork delete the `aws` environment, which stops every workflow from using the deploy role, and check [Checking nothing is left](#checking-nothing-is-left). The root user's password and MFA are the keys to the account, so keep those safe.
 
@@ -321,33 +631,39 @@ The setup script created, in the region you chose: the security group `paranoid`
 
 The run's log says which step failed and why. There's no SSH, so you can't log in to a server to look. The problems every provider shares, such as the preflight's list, the approval, the cost limit, an app that doesn't come up and the HTTPS certificate, are in the index's [Troubleshooting](README.md#troubleshooting). These are AWS's own:
 
-| What you see                                                                                                 | What to do                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The preflight says "The variable AWS_ROLE_ARN isn't set in aws", or the same for another ID                  | The IDs are **environment** variables of `aws` or `aws-cleanup`, not repository variables or secrets, and `AWS_ROLE_ARN` has the cleanup role in `aws-cleanup`, as in [step 5](#5-connect-your-fork-to-aws). The preflight checks only the value a job sees, so a variable set for the whole repository by mistake still passes: check that it's under the environment. |
-| "Not authorized to perform sts:AssumeRoleWithWebIdentity"                                                    | The role doesn't trust this run. Check that you started the workflow on `main`, that the environment is called exactly `aws`, and that each environment's `AWS_ROLE_ARN` is from the same AWS account: the deploy role in `aws`, the cleanup role in `aws-cleanup`. If you renamed or transferred your fork, run the setup script again.                                |
-| "No OpenIDConnect provider found"                                                                            | The setup script hasn't run in this account, or `teardown.sh` removed it. Run the setup script.                                                                                                                                                                                                                                                                         |
-| The preflight says `AWS_REGION` or `AWS_INSTANCE_TYPE` "doesn't match"                                       | Only the regions and types in [step 6](#6-optional-settings) work. They're the ones with prices in `deploy/aws/prices.json`, so the cost check always has a price, and the deploy role allows only those types.                                                                                                                                                         |
-| `UnauthorizedOperation` when starting the instance                                                           | The role's permissions are for another region, security group or instance type. Run the setup script again with the same `AWS_REGION` as the variable, and set the variables it prints.                                                                                                                                                                                 |
-| "Your request for accessing resources in this region is being validated", `PendingVerification` or `Blocked` | A new account can take up to a few hours before it can start instances. Wait and run Deploy again. If it lasts more than a day, ask AWS Support (the free Basic plan can open account and billing cases).                                                                                                                                                               |
-| An error saying the Free plan can't use a service, or that a subscription is needed                          | Upgrade the account to the Paid plan in **Billing and Cost Management**. Your credits stay.                                                                                                                                                                                                                                                                             |
-| `InsufficientInstanceCapacity` in every zone                                                                 | AWS has no free `t4g.micro` in the region right now. Try again later, or set `AWS_INSTANCE_TYPE` to another type.                                                                                                                                                                                                                                                       |
-| The setup script says "This needs version 2 of the aws CLI" or "isn't signed in"                             | Run it in CloudShell, which has both.                                                                                                                                                                                                                                                                                                                                   |
-| The setup script says "Couldn't look up … on GitHub"                                                         | Check the `<owner>/<repo>` you gave it, and that the fork is public.                                                                                                                                                                                                                                                                                                    |
-| A server is left after its lifetime                                                                          | The backstop schedule or the server's own timer failed, and Clean up AWS hasn't run: GitHub delays scheduled runs, and turns them off after 60 days without activity. Run **Stop AWS**, and check **Actions** → **Clean up AWS** is enabled.                                                                                                                            |
+| What you see                                                                                                 | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The preflight says "The variable AWS_ROLE_ARN isn't set in aws", or the same for another ID                  | The IDs are **environment** variables of `aws` or `aws-cleanup`, not repository variables or secrets, and `AWS_ROLE_ARN` has the cleanup role in `aws-cleanup`, as in [step 5](#5-connect-your-fork-to-aws). The preflight checks only the value a job sees, so a variable set for the whole repository by mistake still passes: check that it's under the environment.                                                                                                                                                                                                                    |
+| "Not authorized to perform sts:AssumeRoleWithWebIdentity"                                                    | The role doesn't trust this run. Check that you started the workflow on `main`, that the environment is called exactly `aws`, and that each environment's `AWS_ROLE_ARN` is from the same AWS account: the deploy role in `aws`, the cleanup role in `aws-cleanup`. Then check the `sub` in the role's trust policy (**IAM** → **Roles** → the role → **Trust relationships**): your fork's names and IDs, exactly as `https://api.github.com/repos/<owner>/<repo>` gives them, and the environment. If you renamed or transferred your fork, edit the names there: the IDs stay the same. |
+| "No OpenIDConnect provider found"                                                                            | The account has no OIDC provider for GitHub, or the roles' trust policies name another account. Create it as in [step 4](#the-oidc-provider-for-github), and check `<account-id>` in the trust policies.                                                                                                                                                                                                                                                                                                                                                                                   |
+| The preflight says `AWS_REGION` or `AWS_INSTANCE_TYPE` "doesn't match"                                       | Only the regions and types in [step 6](#6-optional-settings) work. They're the ones with prices in `deploy/aws/prices.json`, so the cost check always has a price, and the deploy role allows only those types.                                                                                                                                                                                                                                                                                                                                                                            |
+| `UnauthorizedOperation` when starting the instance                                                           | The deploy role's permissions policy names another region, network or security group than the deploy uses. Open **IAM** → **Roles** → `paranoid-deploy` → **Permissions** → the policy, and check that `<region>`, `<account-id>`, `<vpc-id>` and `<security-group-id>` are the ones in `AWS_REGION` and `AWS_SECURITY_GROUP_ID`. The message's encoded part says which check failed, but needs an extra permission to decode, so checking the policy is quicker.                                                                                                                          |
+| "Your request for accessing resources in this region is being validated", `PendingVerification` or `Blocked` | A new account can take up to a few hours before it can start instances. Wait and run Deploy again. If it lasts more than a day, ask AWS Support (the free Basic plan can open account and billing cases).                                                                                                                                                                                                                                                                                                                                                                                  |
+| An error saying the Free plan can't use a service, or that a subscription is needed                          | Upgrade the account to the Paid plan in **Billing and Cost Management**. Your credits stay.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `InsufficientInstanceCapacity` in every zone                                                                 | AWS has no free `t4g.micro` in the region right now. Try again later, or set `AWS_INSTANCE_TYPE` to another type.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| A server is left after its lifetime                                                                          | The backstop schedule or the server's own timer failed, and Clean up AWS hasn't run: GitHub delays scheduled runs, and turns them off after 60 days without activity. Run **Stop AWS**, and check **Actions** → **Clean up AWS** is enabled.                                                                                                                                                                                                                                                                                                                                               |
 
 ## Removing everything
 
-1. Run **Stop AWS**, then [check nothing is left](#checking-nothing-is-left).
-2. In CloudShell, in the same region as before, run the teardown script. It terminates anything that's left and deletes everything the setup script created, and only that:
+In the console, with the region you deployed in chosen at the top right, delete everything step 4 created, in this order. Each later part depends on the earlier ones being gone.
 
-   ```bash
-   cd paranoid && bash deploy/aws/teardown.sh
-   ```
+1. **The servers.** Run **Stop AWS**. Then in **EC2** → **Instances**, check that no instance named `paranoid-<number>` is running or stopped. If one is, select it and choose **Instance state** → **Terminate (delete) instance** → **Terminate (delete)**.
+2. **The schedules.** In **Amazon EventBridge** → **Scheduler** → **Schedule groups**, select `paranoid` and click **Delete**. Type what the console asks for to confirm, and click **Delete**. That deletes any schedule left in it too.
+3. **The security group.** In **EC2** → **Network & Security** → **Security Groups**, select `paranoid` and choose **Actions** → **Delete security groups** → **Delete**. If the console says it's still in use, a server from step 1 is still shutting down: wait a few minutes and try again.
+4. **The roles.** In **IAM** → **Roles**, search for `paranoid`, tick `paranoid-deploy`, `paranoid-cleanup` and `paranoid-scheduler`, and click **Delete**. Type what the console asks for to confirm, and click **Delete**. Their inline policies go with them.
+5. **The OIDC provider, if step 4 created it.** In **IAM** → **Identity providers**, click `token.actions.githubusercontent.com` and open its **Tags** tab. If it has the tag `app` = `paranoid`, step 4 created it: go back, select it and click **Delete**, then confirm. If it has no such tag, it was there before, and something else may use it: keep it.
+6. **The budget.** In **Billing and Cost Management** → **Budgets**, select `paranoid` and choose **Actions** → **Delete**, then confirm.
+7. **Your fork's settings.** In your fork, delete the `aws` and `aws-cleanup` environments (**Settings** → **Environments** → the environment → **Delete environment**), which deletes their variables too, and the repository variables starting with `AWS_` (**Settings** → **Secrets and variables** → **Actions** → **Variables**).
 
-   It asks before it deletes anything. If the `paranoid` folder is gone, clone your fork again as in [step 4](#4-run-the-one-time-setup). It keeps an OIDC provider that was there before the setup script ran, in case something else uses it.
+Then check that nothing Paranoid's is left:
 
-3. In your fork, delete the `aws` and `aws-cleanup` environments (**Settings** → **Environments** → the environment → **Delete environment**), which deletes their variables too, and the repository variables starting with `AWS_` (**Settings** → **Secrets and variables** → **Actions** → **Variables**).
-4. To close the AWS account too: click your account name at the top right → **Account** → **Close account**, at the bottom. Anything you used that month is still billed. For 90 days you can sign in to reopen it, and then AWS deletes it for good. See [Closing an account](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-closing.html).
+- **Resource Groups & Tag Editor** → **Tag Editor**: choose **All regions** and **All supported resource types**, enter the tag key `app` and the value `paranoid`, and click **Search resources**. It should find nothing, or only terminated instances, which AWS drops from its lists within about an hour and doesn't bill.
+- **IAM** → **Roles**, searching for `paranoid`: no roles. **IAM** → **Identity providers**: no provider tagged `app` = `paranoid`.
+- **EC2** → **Instances**, **Volumes** and **Security Groups**, in the region you used: nothing named or tagged `paranoid`, apart from terminated instances.
+- **Amazon EventBridge** → **Scheduler** → **Schedule groups**: no `paranoid`.
+- **Billing and Cost Management** → **Budgets**: no `paranoid`. **Bills**, the next month: nothing from EC2.
+
+To close the AWS account too: click your account name at the top right → **Account** → **Close account**, at the bottom. Anything you used that month is still billed. For 90 days you can sign in to reopen it, and then AWS deletes it for good. See [Closing an account](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-closing.html).
 
 ## Privacy
 

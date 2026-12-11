@@ -1,6 +1,6 @@
 {
   "checked": "2026-11-20",
-  "about": "Read by packages/deploy (its src/prices.ts explains the format) for the worst-case cost check, and by settings.sh and bootstrap.sh for the allowed regions and instance types.",
+  "about": "Read by packages/deploy (its src/prices.ts explains the format) for the worst-case cost check, and by settings.sh and cleanup-settings.sh for the allowed regions and instance types. The deploy role's permissions in docs/deploy/aws.md allow the same instance types.",
   "sources": {
     "servers": "Linux on-demand prices per hour, from https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/<region name>/Linux/index.json, the data behind https://aws.amazon.com/ec2/pricing/on-demand/",
     "public IPv4 address": "$0.005 an hour for an in-use public IPv4 address, from https://aws.amazon.com/vpc/pricing/",

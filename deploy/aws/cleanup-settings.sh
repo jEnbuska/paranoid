@@ -11,9 +11,8 @@ here=$(dirname "$0")
 # shellcheck source=deploy/ci/shared-settings.sh
 . "$here/../ci/shared-settings.sh"
 
-setup="Run deploy/aws/bootstrap.sh and set the variables it prints (docs/deploy/aws.md)."
 [[ $ROLE_ARN =~ ^arn:aws:iam::[0-9]{12}:role/paranoid-cleanup$ ]] ||
-  fail "The aws-cleanup environment's AWS_ROLE_ARN isn't the cleanup role. $setup"
+  fail "The aws-cleanup environment's AWS_ROLE_ARN isn't the paranoid-cleanup role's ARN. See \"Connect your fork to AWS\" in docs/deploy/aws.md."
 jq -e --arg r "$REGION" '.regions | has($r)' "$here/prices.json" >/dev/null ||
   fail "AWS_REGION must be one of $(jq -r '.regions | keys | join(", ")' "$here/prices.json"), not '$REGION'."
 echo "Region: $REGION"

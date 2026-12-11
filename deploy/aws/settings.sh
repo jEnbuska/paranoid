@@ -28,7 +28,7 @@ types=$(jq -r --arg r "$REGION" '.regions[$r].servers | keys | join(", ")' "$her
 jq -e --arg r "$REGION" --arg t "$INSTANCE_TYPE" '.regions[$r].servers | has($t)' "$here/prices.json" >/dev/null ||
   fail "AWS_INSTANCE_TYPE must be one of $types, not '$INSTANCE_TYPE'."
 [[ $ROLE_ARN =~ ^arn:aws:iam::[0-9]{12}:role/paranoid-deploy$ ]] ||
-  fail "The aws environment's AWS_ROLE_ARN isn't the deploy role. Run deploy/aws/bootstrap.sh and set the variables it prints (docs/deploy/aws.md)."
+  fail "The aws environment's AWS_ROLE_ARN isn't the paranoid-deploy role's ARN. See "Connect your fork to AWS" in docs/deploy/aws.md."
 
 to_env REGION "$REGION"
 to_env INSTANCE_TYPE "$INSTANCE_TYPE"
