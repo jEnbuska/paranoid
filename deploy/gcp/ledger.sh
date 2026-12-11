@@ -15,7 +15,7 @@ command=$1
 # preflight checked the bucket too, because stop and cleanup call this
 # without settings.sh (#141).
 [[ ${GCP_BUCKET:-} =~ ^[a-z0-9][a-z0-9_-]{1,61}[a-z0-9]$ ]] || {
-  echo "::error::GCP_BUCKET must be the bucket that bootstrap.sh created, not '${GCP_BUCKET:-}'." >&2
+  echo "::error::GCP_BUCKET must be the ledger bucket from the guide's one-time setup, not '${GCP_BUCKET:-}'." >&2
   exit 1
 }
 [[ ${MONTH:-} =~ ^[0-9]{4}-[0-9]{2}$ ]] || {

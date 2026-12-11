@@ -36,7 +36,7 @@ guide="See docs/deploy/gcp.md."
 [[ $GCP_PROJECT =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] ||
   fail "GCP_PROJECT must be a Google Cloud project ID, not '$GCP_PROJECT'. $guide"
 [[ $GCP_BUCKET =~ ^[a-z0-9][a-z0-9_-]{1,61}[a-z0-9]$ ]] ||
-  fail "GCP_BUCKET must be the bucket that bootstrap.sh created, not '$GCP_BUCKET'. $guide"
+  fail "GCP_BUCKET must be the ledger bucket from the guide's one-time setup, not '$GCP_BUCKET'. $guide"
 [[ $GCP_REGION =~ ^[a-z]+-[a-z]+[0-9]{1,2}$ ]] ||
   fail "GCP_REGION must be a Google Cloud region such as europe-north1, not '$GCP_REGION'. $guide"
 [[ $GCP_ZONE =~ ^$GCP_REGION-[a-z]$ ]] ||

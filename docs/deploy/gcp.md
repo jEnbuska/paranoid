@@ -30,14 +30,14 @@ No secrets. GitHub Actions signs in to Google Cloud with Workload Identity Feder
 | Variable                         | Set in                               | What it does                                                                                                                   | Required | Default | Explained in                                |
 | -------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | -------- | ------- | ------------------------------------------- |
 | `GCP_PROJECT`                    | Environments `gcp` and `gcp-cleanup` | The Google Cloud project's ID.                                                                                                 | Required |         | [Step 5](#5-connect-your-fork)              |
-| `GCP_REGION`                     | Repository                           | The region the VM runs in, such as `europe-north1`. It must have prices in `deploy/gcp/prices.json`.                           | Required |         | [Step 4](#4-run-the-one-time-setup)         |
+| `GCP_REGION`                     | Repository                           | The region the VM runs in, such as `europe-north1`. It must have prices in `deploy/gcp/prices.json`.                           | Required |         | [Step 3](#3-prepare-the-account)            |
 | `GCP_ZONE`                       | Repository                           | The zone in that region, such as `europe-north1-a`.                                                                            | Required |         | [Step 5](#5-connect-your-fork)              |
 | `GCP_BUCKET`                     | Environments `gcp` and `gcp-cleanup` | The bucket that holds the month's ledger.                                                                                      | Required |         | [Step 5](#5-connect-your-fork)              |
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Environments `gcp` and `gcp-cleanup` | The Workload Identity provider that trusts your fork's `main` branch.                                                          | Required |         | [Step 5](#5-connect-your-fork)              |
 | `GCP_SERVICE_ACCOUNT`            | Environments `gcp` and `gcp-cleanup` | The service account each environment acts as: `paranoid-deploy` in `gcp`, the delete-only `paranoid-cleanup` in `gcp-cleanup`. | Required |         | [Step 5](#5-connect-your-fork)              |
 | `GCP_MONTHLY_BUDGET_USD`         | Repository                           | Google Cloud's own limit for the month's total, in US dollars, on top of the shared `MAX_DEPLOY_COST_USD`.                     | Optional | `5`     | [The spending limits](#the-spending-limits) |
 
-The setup script prints the commands that set all of them, in [step 4](#4-run-the-one-time-setup).
+[Step 4](#4-do-the-one-time-setup) ends with the value of each.
 
 ## Contents
 
@@ -45,7 +45,7 @@ The setup script prints the commands that set all of them, in [step 4](#4-run-th
 2. [Fork the repository](#1-fork-the-repository)
 3. [Sign up for Google Cloud](#2-sign-up-for-google-cloud)
 4. [Prepare the account](#3-prepare-the-account)
-5. [Run the one-time setup](#4-run-the-one-time-setup)
+5. [Do the one-time setup](#4-do-the-one-time-setup)
 6. [Connect your fork](#5-connect-your-fork)
 7. [Optional settings](#6-optional-settings)
 8. [Start a server](#7-start-a-server)
@@ -70,6 +70,7 @@ The setup script prints the commands that set all of them, in [step 4](#4-run-th
 - **Egress:** traffic going out of Google Cloud to the internet, such as the app's files on their way to your users. Google charges for it by the gigabyte.
 - **Service account:** a login for a program rather than a person. GitHub Actions uses two: `paranoid-deploy`, which can only do what a Paranoid deploy needs, and `paranoid-cleanup`, which can only delete Paranoid's VMs.
 - **Role:** a set of permissions, such as "create VMs". The setup makes custom roles with only the permissions Paranoid needs.
+- **IAM condition:** a rule attached to a grant that limits which resources it applies to, such as "only VMs named `paranoid-*`".
 - **Workload Identity Federation:** lets GitHub Actions act as the service account without a key. For each run, GitHub gives the run a short-lived signed token saying which repository, branch and environment it's from. Google Cloud checks it, and only accepts runs of your fork's `main` branch in its `gcp` or `gcp-cleanup` environment, each as its own service account.
 - **Bucket:** a folder in Google's file storage, Cloud Storage. Paranoid's holds only the spending limit's ledger.
 - **GitHub environment:** a named set of settings in your fork that only chosen branches can use, and that can make a run wait for someone's approval. There are two, and only `main` can use them: `gcp` for deploys, which wait for your approval, and `gcp-cleanup` for stopping and cleaning up, which don't.
@@ -94,77 +95,192 @@ The rest of this guide writes your fork as `<owner>/<repo>`, for example `alex/p
 
 ## 3. Prepare the account
 
-Two things before the setup: a project of its own for Paranoid, and the command-line tools on your computer.
+A project of its own for Paranoid, with billing and the services it uses turned on. Everything in this step and the next is done in the console, in your browser, once. Nothing here costs money while no VM runs, apart from a fraction of a cent a month for the ledger.
 
 ### Create a project
 
 1. In the console, click the project picker at the top, then **New project**.
 2. Name it, for example `paranoid`. Under the name, Google shows the **project ID**, which must be unique across Google Cloud, for example `paranoid-482113`. Click **Edit** to choose another. Write the ID down: the rest of this guide writes it as `<project-id>`.
-3. Click **Create**.
+3. Click **Create**, and choose the new project in the project picker. Make sure it stays chosen for the rest of the setup.
 4. Open **Billing** in the menu (☰). If the new project isn't linked to your billing account, click **Link a billing account** and choose it.
+5. Open **IAM & Admin** → **Settings**. Write down the **Project number**, all digits: the guide writes it as `<project-number>`.
 
 You should see `<project-id>` in the project picker, and **Billing** → **Account management** should list it under your billing account.
 
-### Install the command-line tools
+### Turn on the services
 
-You run the setup once, from your own computer, with two command-line tools:
+Open **APIs & Services** → **Library**. For each of these, search for its name, open it and click **Enable**. Turning one on costs nothing:
 
-- **gcloud**, Google Cloud's: install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), then sign in. A browser window opens for you to sign in with your Google account:
+- **Compute Engine API**, for the VMs. It takes a minute or two.
+- **Identity and Access Management (IAM) API**, for the service accounts and roles.
+- **IAM Service Account Credentials API** and **Security Token Service API**, for Workload Identity Federation.
+- **Cloud Storage API**, for the ledger. It's usually on already, and then the page says **Manage** instead of **Enable**.
 
-  ```bash
-  gcloud auth login
-  ```
+You should see all five in **APIs & Services** → **Enabled APIs & services**.
 
-- **gh**, GitHub's: install the [GitHub CLI](https://cli.github.com), then sign in:
+### Choose a region and zone
 
-  ```bash
-  gh auth login
-  ```
+The regions Paranoid knows the prices of are `europe-north1` (Hamina, Finland, the default), `europe-west1` (Belgium), and the free tier's `us-central1` (Iowa), `us-east1` (South Carolina) and `us-west1` (Oregon). For another region, add its prices to [`deploy/gcp/prices.json`](../../deploy/gcp/prices.json) first. The zone is a letter after the region: use `europe-north1-a`, or `-b` or `-c`. The guide writes them as `<region>` and `<zone>`.
 
-Clone your fork, so you have the setup script:
+## 4. Do the one-time setup
 
-```bash
-gh repo clone <owner>/<repo>
+Still in the console, with `<project-id>` chosen. Type names exactly as written here: the workflows look for them. Where a box takes a condition or a list, copy the text from this guide and replace each `<placeholder>`, angle brackets included, with your own value.
+
+### A network that lets in only the web
+
+Paranoid's VMs get a network of their own, not the `default` one, whose ready-made rules let in SSH and Remote Desktop from anywhere.
+
+1. **VPC network** → **Firewall**. Tick the rules whose network is `default` (`default-allow-icmp`, `-internal`, `-rdp` and `-ssh`), click **Delete** and confirm.
+2. **VPC network** → **VPC networks** → **default** → **Delete VPC network**, and confirm. Paranoid's deploy may use every subnet in the project, as [below](#what-the-setup-grants-and-why) explains, so the project keeps only Paranoid's.
+3. Click **Create VPC network**:
+   - **Name:** `paranoid`.
+   - **Subnet creation mode:** **Custom**. Under **New subnet**: **Name** `paranoid`, **Region** `<region>`, **IP stack type** **IPv4 (single-stack)**, **IPv4 range** `10.8.0.0/24`, **Private Google Access** **Off** and **Flow logs** **Off**. Click **Done**.
+   - Under **Firewall rules**, leave every suggested rule unticked.
+   - Click **Create**.
+4. **VPC network** → **Firewall** → **Create firewall rule**:
+   - **Name:** `paranoid-allow-web`. **Logs:** **Off**. **Network:** `paranoid`.
+   - **Direction of traffic:** **Ingress**. **Action on match:** **Allow**.
+   - **Targets:** **Specified target tags**, and **Target tags** `paranoid`.
+   - **Source filter:** **IPv4 ranges**, and **Source IPv4 ranges** `0.0.0.0/0`.
+   - **Protocols and ports:** **Specified protocols and ports**, tick **TCP** and enter `80,443`.
+   - Click **Create**.
+
+You should see one network, `paranoid`, in **VPC networks**, with one subnet in `<region>`, and one rule, `paranoid-allow-web`, in **Firewall**. HTTP is for Let's Encrypt and the redirect to HTTPS. Nothing else gets in, not even SSH.
+
+### A bucket for the ledger
+
+1. **Cloud Storage** → **Buckets** → **Create**.
+2. **Name:** `<project-id>-paranoid`. Click **Continue**.
+3. **Location type:** **Region**, and `<region>`. Click **Continue**.
+4. **Default storage class:** **Standard**. Click **Continue**.
+5. **Access control:** tick **Enforce public access prevention on this bucket**, and choose **Uniform**. Click **Continue**.
+6. **Data protection:** untick **Soft delete policy**. Leave versioning and retention off.
+7. Click **Create**. If Google asks to confirm public access prevention, click **Confirm**.
+8. In the bucket, open the **Lifecycle** tab → **Add a rule**. **Action:** **Delete object**. **Conditions:** tick **Age** and enter `400` days. Click **Create**. A month's ledger is then kept for a little over a year.
+
+You should see `<project-id>-paranoid` in **Buckets**, with **Public access** "Not public" and one lifecycle rule.
+
+### Four roles with only what Paranoid needs
+
+Open **IAM & Admin** → **Roles** → **Create role** four times. For each, fill in **Title** and **ID** as below, set **Role launch stage** to **General Availability**, and click **Add permissions**. In the dialog, type each permission into the **Filter** box, tick it, and click **Add** once all of the role's permissions are ticked. Then click **Create**.
+
+| Title                                      | ID                  | Permissions                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Paranoid: manage paranoid-* VMs`          | `paranoidVms`       | `compute.instances.create`, `compute.instances.delete`, `compute.instances.get`, `compute.instances.getSerialPortOutput`, `compute.instances.setLabels`, `compute.instances.setMetadata`, `compute.instances.setTags`, `compute.disks.create`, `compute.disks.delete`, `compute.disks.setLabels` |
+| `Paranoid: delete paranoid-* VMs`          | `paranoidVmsDelete` | `compute.instances.delete`, `compute.instances.get`, `compute.disks.delete`                                                                                                                                                                                                                      |
+| `Paranoid: list VMs and disks`             | `paranoidList`      | `compute.instances.list`, `compute.disks.list`, `compute.zoneOperations.get`                                                                                                                                                                                                                     |
+| `Paranoid: put VMs on the paranoid subnet` | `paranoidSubnet`    | `compute.subnetworks.use`, `compute.subnetworks.useExternalIp`                                                                                                                                                                                                                                   |
+
+You should see the four roles in **Roles**, with **Type** "Custom". Each permission's reason is in [What the setup grants, and why](#what-the-setup-grants-and-why).
+
+### Two service accounts
+
+1. **IAM & Admin** → **Service accounts** → **Create service account**. **Service account name:** `Paranoid deploys from GitHub Actions`. **Service account ID:** `paranoid-deploy`. Click **Create and continue**, then **Done**, without granting anything in the wizard: the grants below have conditions, which the wizard can't add.
+2. Again, with the name `Paranoid stops and cleanups from GitHub Actions` and the ID `paranoid-cleanup`.
+
+You should see `paranoid-deploy@<project-id>.iam.gserviceaccount.com` and `paranoid-cleanup@<project-id>.iam.gserviceaccount.com` in **Service accounts**. Neither has a key, and neither ever gets one: don't click **Keys** → **Add key**.
+
+### What each service account may do
+
+The VM roles get a condition, so they work only on VMs and disks named `paranoid-*` in your zone. Here's the condition for both, with your project ID and zone filled in where the placeholders are:
+
+```text
+(resource.type == 'compute.googleapis.com/Instance' && resource.name.startsWith('projects/<project-id>/zones/<zone>/instances/paranoid-')) || (resource.type == 'compute.googleapis.com/Disk' && resource.name.startsWith('projects/<project-id>/zones/<zone>/disks/paranoid-'))
 ```
 
-```bash
-cd <repo>
-```
+1. **IAM & Admin** → **IAM** → **Grant access**. **New principals:** `paranoid-deploy@<project-id>.iam.gserviceaccount.com`.
+   - **Select a role:** **Custom** → _*Paranoid: manage paranoid-* VMs_*. Click **Add IAM condition**, give it the **Title** `paranoid VMs only`, open the **Condition editor** tab, paste the condition and click **Save**.
+   - Click **Add another role**: **Custom** → **Paranoid: list VMs and disks**, with no condition.
+   - Click **Add another role**: **Custom** → **Paranoid: put VMs on the paranoid subnet**, with no condition.
+   - Click **Save**.
+2. **Grant access** again, for `paranoid-cleanup@<project-id>.iam.gserviceaccount.com`:
+   - _*Paranoid: delete paranoid-* VMs_*, with the same condition and title.
+   - **Paranoid: list VMs and disks**, with no condition.
+   - Click **Save**.
+3. **Cloud Storage** → **Buckets** → `<project-id>-paranoid` → **Permissions** tab → **Grant access**. **New principals:** both service accounts. **Role:** **Cloud Storage** → **Storage Object User**. Click **Save**. That's for the ledger, in this bucket only.
 
-## 4. Run the one-time setup
+You should see both service accounts in **IAM**, `paranoid-deploy` with three roles, one of them with a condition, and `paranoid-cleanup` with two, one with a condition. **Storage Object User** is on the bucket's **Permissions** tab, not in **IAM**.
 
-```bash
-deploy/gcp/bootstrap.sh <project-id> <owner>/<repo>
-```
+### Workload Identity Federation
 
-It takes a few minutes. Running it again is safe, so if something fails halfway, fix it and run it again. It sets up, in your project:
+This is how GitHub Actions signs in without a key. You need your fork's numeric IDs, which can't be taken over by someone who later creates a repository or account with the same name. Open `https://api.github.com/repos/<owner>/<repo>` in your browser. The first `"id"` is the repository's: the guide writes it as `<repository-id>`. The `"id"` under `"owner"` is yours: `<owner-id>`.
 
-- the Google Cloud services Paranoid uses (Compute Engine, IAM, Cloud Storage and a few for signing in and budgets). Turning them on costs nothing;
-- a network of its own, `paranoid`, that lets in only web traffic (HTTP and HTTPS), and nothing else, not even SSH;
-- a bucket, `<project-id>-paranoid`, for the spending limit's ledger;
-- the service accounts `paranoid-deploy` and `paranoid-cleanup`, with only the permissions in [What the setup grants](#what-the-setup-grants-and-why);
-- Workload Identity Federation for your fork's `main` branch: its `gcp` environment as `paranoid-deploy`, and its `gcp-cleanup` environment as `paranoid-cleanup`;
-- a budget alert of $5 a month that emails you at 50%, 90% and 100%. It's in your billing account's currency, so in euros if that's what you pay in.
+1. **IAM & Admin** → **Workload Identity Federation** → **Get started** (or **Create pool**).
+2. **Name:** `GitHub Actions for Paranoid`. **Pool ID:** `paranoid-github`. Click **Continue**.
+3. **Add a provider to pool:** choose **OpenID Connect (OIDC)**. **Provider name:** `GitHub Actions`. **Provider ID:** `github`. **Issuer (URL):** `https://token.actions.githubusercontent.com`. **Audiences:** **Default audience**. Click **Continue**.
+4. **Configure provider attributes.** `google.subject` is `assertion.sub`. Click **Add mapping** for each of these, with the name on the left and the text on the right:
 
-Nothing it creates costs money while no VM runs, apart from a fraction of a cent a month for the ledger.
+   | Google                             | OIDC                                                    |
+   | ---------------------------------- | ------------------------------------------------------- |
+   | `attribute.repository_id`          | `assertion.repository_id`                               |
+   | `attribute.repository_owner_id`    | `assertion.repository_owner_id`                         |
+   | `attribute.ref`                    | `assertion.ref`                                         |
+   | `attribute.environment`            | `assertion.environment`                                 |
+   | `attribute.repository_environment` | `assertion.repository_id + ':' + assertion.environment` |
 
-Optionally, give it a region and a monthly limit for the alert, for example `us-central1` and 10:
+5. Under **Attribute conditions**, click **Add condition** and paste, with your two IDs:
 
-```bash
-deploy/gcp/bootstrap.sh <project-id> <owner>/<repo> us-central1 10
-```
+   ```text
+   assertion.repository_id == '<repository-id>' && assertion.repository_owner_id == '<owner-id>' && assertion.ref == 'refs/heads/main' && assertion.environment in ['gcp', 'gcp-cleanup']
+   ```
 
-The regions it knows the prices of are `europe-north1` (Finland, the default), `europe-west1` (Belgium), and the free tier's `us-central1` (Iowa), `us-east1` (South Carolina) and `us-west1` (Oregon). For another region, add its prices to [`deploy/gcp/prices.json`](../../deploy/gcp/prices.json) first.
+   Only runs of your fork's `main` branch in its `gcp` or `gcp-cleanup` environment get in. Click **Save**.
 
-At the end it prints the commands for the next step. The budget alert may fail with a permission error if you aren't the billing account's administrator. Then create it in the console instead: **Billing** → **Budgets & alerts** → **Create budget**, scoped to `<project-id>`, with a monthly amount.
+6. In the pool's page, click **Grant access** → **Grant access using Service Account impersonation**. **Service account:** `paranoid-deploy`. **Select principals:** **Only identities matching the filter**, **Attribute name** `repository_environment`, and **Attribute value** `<repository-id>:gcp`. Click **Save**. Google then offers to configure your application with a file: click **Dismiss**. Paranoid doesn't need it.
+7. **Grant access** again, for `paranoid-cleanup`, with the attribute value `<repository-id>:gcp-cleanup`.
+
+You should see the pool `paranoid-github`, **Enabled**, with the provider `github`, and its **Connected service accounts** tab should list both accounts. A run in `gcp` can act only as `paranoid-deploy`, and a run in `gcp-cleanup` only as the delete-only `paranoid-cleanup`.
+
+### The backstop
+
+There's nothing to set up for it. Each deploy gives its VM a maximum run time of its lifetime, and Google Cloud deletes the VM, with its disk, when that runs out, even if GitHub is down. It's in [What a deploy does](#what-a-deploy-does).
+
+### A budget alert
+
+1. **Billing** → **Budgets & alerts** → **Create budget**.
+2. **Name:** `paranoid-<project-id>`. **Time range:** **Monthly**. **Projects:** `<project-id>` only. Leave **Services** on all of them. Click **Next**.
+3. **Budget type:** **Specified amount**. **Target amount:** `5`, or the monthly limit you'll set below. It's in your billing account's currency, so in euros if that's what you pay in. Click **Next**.
+4. Set three thresholds of **Actual** spend: `50`, `90` and `100` percent. Tick **Email alerts to billing admins and users**. Click **Finish**.
+
+You should see `paranoid-<project-id>` in **Budgets & alerts**. A budget **doesn't stop anything**: it only emails you, from billing data that lags by hours. [The spending limits](#the-spending-limits) are what keep the cost down. If **Create budget** isn't there, your Google account isn't an administrator of the billing account: ask its administrator.
+
+### The values for your fork
+
+Write these down for step 5. None of them is a secret:
+
+| Variable                         | Value                                                                                               | Where it goes                        |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `GCP_PROJECT`                    | `<project-id>`                                                                                      | Environments `gcp` and `gcp-cleanup` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/<project-number>/locations/global/workloadIdentityPools/paranoid-github/providers/github` | Environments `gcp` and `gcp-cleanup` |
+| `GCP_BUCKET`                     | `<project-id>-paranoid`                                                                             | Environments `gcp` and `gcp-cleanup` |
+| `GCP_SERVICE_ACCOUNT`            | `paranoid-deploy@<project-id>.iam.gserviceaccount.com`                                              | Environment `gcp`                    |
+| `GCP_SERVICE_ACCOUNT`            | `paranoid-cleanup@<project-id>.iam.gserviceaccount.com`                                             | Environment `gcp-cleanup`            |
+| `GCP_REGION`                     | `<region>`                                                                                          | Repository                           |
+| `GCP_ZONE`                       | `<zone>`                                                                                            | Repository                           |
+| `GCP_MONTHLY_BUDGET_USD`         | `5`, or your own [monthly limit](#the-spending-limits)                                              | Repository                           |
+
+`GCP_WORKLOAD_IDENTITY_PROVIDER` uses the project number, not the ID. The provider's page in **Workload Identity Federation** shows the same path, after `https://iam.googleapis.com/`.
 
 ## 5. Connect your fork
 
-Copy the commands the setup script printed and run them. Then check the result: **Settings** → **Environments** lists `gcp`, with **1 reviewer** and the branch rule `main`, and `gcp-cleanup`, with the branch rule `main`. Neither has any secrets.
+In your fork on GitHub, set up the two environments and the variables from the end of step 4. Then check the result: **Settings** → **Environments** lists `gcp`, with **1 reviewer** and the branch rule `main`, and `gcp-cleanup`, with the branch rule `main`. Neither has any secrets.
+
+1. **Settings** → **Environments** → **New environment**, name it `gcp`, and click **Configure environment**.
+   - Tick **Required reviewers**, type your GitHub username and choose yourself.
+   - Untick **Prevent self-review**.
+   - Under **Deployment branches and tags**, choose **Selected branches and tags**, click **Add deployment branch or tag rule**, enter `main` and click **Add rule**.
+   - Click **Save protection rules**.
+   - Under **Environment variables**, click **Add environment variable** for `GCP_PROJECT`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_BUCKET` and `GCP_SERVICE_ACCOUNT`, with their values for `gcp`.
+2. **Settings** → **Environments** → **New environment**, name it `gcp-cleanup`, and click **Configure environment**.
+   - Leave **Required reviewers** off.
+   - Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`, as above.
+   - Add the same four environment variables, with their values for `gcp-cleanup`.
+3. **Settings** → **Actions** → **General**. Under **Artifact and log retention**, enter `1` and click **Save**.
+4. **Settings** → **Secrets and variables** → **Actions** → **Variables** tab → **New repository variable**, for `GCP_REGION`, `GCP_ZONE` and `GCP_MONTHLY_BUDGET_USD`.
 
 ### The environments
 
-The commands create two environments. Only your fork's `main` branch can use either:
+Only your fork's `main` branch can use either:
 
 - `gcp`, for deploys. You're its **required reviewer**, so every deploy waits until you approve it. **Prevent self-review** is off, so you can approve the runs you start yourself.
 - `gcp-cleanup`, for Stop and the hourly cleanup. It doesn't wait for anyone, because those runs can only delete. If they waited for approval, a powered-off VM would stay billed until you noticed.
@@ -184,7 +300,7 @@ None of these values is a secret. They say where things are, and Google Cloud on
 
 ### Log retention
 
-Your fork is public, so **everything its workflows print is public**: anyone can open the **Actions** tab and read a run's log and summary, with the server's URL. The workflows print nothing secret, because there's nothing secret to print, but a log still says when you ran a server and where. The commands keep your fork's logs for 1 day, the shortest GitHub allows, so GitHub deletes them a day after each run.
+Your fork is public, so **everything its workflows print is public**: anyone can open the **Actions** tab and read a run's log and summary, with the server's URL. The workflows print nothing secret, because there's nothing secret to print, but a log still says when you ran a server and where. Setting retention to 1 day, the shortest GitHub allows, makes GitHub delete them a day after each run.
 
 ### Keep your fork public
 
@@ -195,23 +311,6 @@ GitHub only offers all of this in a public repository ([Managing environments fo
 - **A private copy on GitHub Free:** no environments at all, so no `gcp` or `gcp-cleanup`, and no `GCP_SERVICE_ACCOUNT` in them. Nothing runs unprotected: no deploy, Stop or cleanup can sign in to Google Cloud.
 
 Whatever the plan, Google Cloud only accepts a sign-in from a run of your fork's `main` branch whose token says it's in the `gcp` or `gcp-cleanup` environment, and only a `gcp` run can act as `paranoid-deploy`. A run without an environment is refused.
-
-### Or in GitHub's website
-
-In your fork:
-
-1. **Settings** → **Environments** → **New environment**, name it `gcp`, and click **Configure environment**.
-   - Tick **Required reviewers**, type your GitHub username and choose yourself.
-   - Untick **Prevent self-review**.
-   - Under **Deployment branches and tags**, choose **Selected branches and tags**, click **Add deployment branch or tag rule**, enter `main` and click **Add rule**.
-   - Click **Save protection rules**.
-   - Under **Environment variables**, click **Add environment variable** for `GCP_PROJECT`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_BUCKET` and `GCP_SERVICE_ACCOUNT`, with the values the script printed for `gcp`.
-2. **Settings** → **Environments** → **New environment**, name it `gcp-cleanup`, and click **Configure environment**.
-   - Leave **Required reviewers** off.
-   - Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`, as above.
-   - Add the same four environment variables, with the values the script printed for `gcp-cleanup`.
-3. **Settings** → **Actions** → **General**. Under **Artifact and log retention**, enter `1` and click **Save**.
-4. **Settings** → **Secrets and variables** → **Actions** → **Variables** tab → **New repository variable**, for `GCP_REGION`, `GCP_ZONE` and `GCP_MONTHLY_BUDGET_USD`.
 
 ## 6. Optional settings
 
@@ -225,10 +324,10 @@ The **Deploy to Google Cloud** workflow's inputs win over the variables, and the
 
 Google Cloud's own settings:
 
-| Name                     | Default | What it does                                                                                                                                                                                                    |
-| ------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GCP_MONTHLY_BUDGET_USD` | `5`     | Google Cloud's [limit for the month](#the-spending-limits), in US dollars, a repository variable like every limit. A deployment whose worst case doesn't fit what's left of the month's limit isn't started.    |
-| `GCP_REGION`             |         | Set by the setup script. To change the region, run the setup script again with the new one and set the variables it prints: the network, the zone and the deploy permissions belong to the region and its zone. |
+| Name                     | Default | What it does                                                                                                                                                                                                                                                 |
+| ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GCP_MONTHLY_BUDGET_USD` | `5`     | Google Cloud's [limit for the month](#the-spending-limits), in US dollars, a repository variable like every limit. A deployment whose worst case doesn't fit what's left of the month's limit isn't started.                                                 |
+| `GCP_REGION`             |         | Chosen in [step 3](#3-prepare-the-account). To change it, add a subnet named `paranoid` in the new region to the `paranoid` network, change the zone in both VM roles' [conditions](#what-each-service-account-may-do), and set `GCP_REGION` and `GCP_ZONE`. |
 
 The app uses Google's STUN servers unless `VITE_ICE_SERVERS` in [`packages/client-app/.env`](../../packages/client-app/.env) says otherwise. To use your own, change it in your fork and commit it. It isn't a secret: it's built into the app that every visitor downloads.
 
@@ -283,7 +382,7 @@ What one Paranoid VM costs per hour in `europe-north1`, the default:
 - **Nothing is billed between deployments**: the network, its firewall rule, the service account, the roles and Workload Identity Federation are free. The ledger in the bucket is a few kilobytes, a fraction of a cent a month.
 - **Google bills by the second**, with a minimum of one minute.
 
-**In a free-tier region** (`us-central1`, `us-east1` or `us-west1`), the `e2-micro` VM and up to 30 GB of standard disk are free for one VM's worth of hours a month, counted across your billing account. The IPv4 address is still $0.005 an hour (the first hour a month is free), so a typical hour costs about half a cent. The free tier is only in the US, so the server, and Google's view of your users' IP addresses, would be in the US. Run the setup script with the region to use one, as in [step 4](#4-run-the-one-time-setup). The spending limit still counts the full price, to be safe.
+**In a free-tier region** (`us-central1`, `us-east1` or `us-west1`), the `e2-micro` VM and up to 30 GB of standard disk are free for one VM's worth of hours a month, counted across your billing account. The IPv4 address is still $0.005 an hour (the first hour a month is free), so a typical hour costs about half a cent. The free tier is only in the US, so the server, and Google's view of your users' IP addresses, would be in the US. Choose one in [step 3](#3-prepare-the-account) to use it. The spending limit still counts the full price, to be safe.
 
 **Another EU region**, such as `europe-west1` in Belgium, costs about the same as Finland.
 
@@ -293,7 +392,7 @@ In the console, **Billing** → **Reports** shows what each service has cost, by
 
 ### A budget alert
 
-The setup script creates a budget of $5 a month for the project, which emails your billing account's administrators at 50%, 90% and 100%. Find it in **Billing** → **Budgets & alerts**. A budget **doesn't stop anything**: it only sends emails, from billing data that lags by hours. The spending limit below is what keeps the cost down.
+Step 4 creates a [budget](#a-budget-alert) of $5 a month for the project, which emails your billing account's administrators at 50%, 90% and 100%. Find it in **Billing** → **Budgets & alerts**. A budget **doesn't stop anything**: it only sends emails, from billing data that lags by hours. The spending limit below is what keeps the cost down.
 
 Google can also turn billing off for a project automatically when a budget is exceeded, with a small function you set up yourself ([Google's guide](https://cloud.google.com/billing/docs/how-to/disable-billing-with-notifications)). Paranoid doesn't do this: it needs billing administrator rights for a program, and Google warns that it stops all services in the project and that resources may be deleted.
 
@@ -329,7 +428,7 @@ In the console, with `<project-id>` chosen in the project picker:
 - **VPC network** → **IP addresses** lists no external address. An ephemeral address, the kind Paranoid uses, is released when its VM stops.
 - **Billing** → **Reports**, for the project, shows no cost growing day after day.
 
-What stays on purpose, at no cost: the `paranoid` network and its firewall rule, the bucket with its ledger, the service account and Workload Identity Federation.
+What stays on purpose, at no cost: the `paranoid` network and its firewall rule, the bucket with its ledger, the service accounts and their roles, Workload Identity Federation and the budget alert.
 
 If a VM is left, run **Stop Google Cloud**, or delete it in **VM instances**: tick it and click **Delete**. Its disk goes with it.
 
@@ -340,32 +439,32 @@ There are none to keep. Unlike a provider with an API token, Google Cloud here h
 ### How a run signs in
 
 1. GitHub gives each run a short-lived token, signed by GitHub, that says which repository, branch and environment the run is from.
-2. The run's sign-in step sends that token to Google Cloud's Workload Identity Federation, which `bootstrap.sh` set up to trust only your fork's `main` branch, by the repository's and owner's numeric IDs, in the `gcp` or `gcp-cleanup` environment.
+2. The run's sign-in step sends that token to Google Cloud's Workload Identity Federation, which [step 4](#workload-identity-federation) set up to trust only your fork's `main` branch, by the repository's and owner's numeric IDs, in the `gcp` or `gcp-cleanup` environment.
 3. Google Cloud gives the run a short-lived token of one service account: `paranoid-deploy` for a run in `gcp`, which waits for your approval, and the delete-only `paranoid-cleanup` for a run in `gcp-cleanup`. Neither token outlives the run.
 
 The VM itself has no service account, so nothing on it has Google Cloud credentials.
 
 ### Nothing to rotate
 
-Nothing expires, so there's nothing to renew or replace on a schedule. The trust only changes when you run `bootstrap.sh` or `teardown.sh`.
+Nothing expires, so there's nothing to renew or replace on a schedule. The trust only changes when you change the pool, its provider or the service accounts' grants in the console.
 
 ### If something may be wrong
 
-To cut GitHub off at once, for example if someone you don't trust got write access to your fork: in the console, **IAM & Admin** → **Workload Identity Federation** → **paranoid-github** → the **github** provider → **Delete**. No run can sign in after that. Run the setup script again to turn it back on, once you've checked your fork's collaborators and branch rules. Then check **Compute Engine** → **VM instances** for anything you didn't start.
+To cut GitHub off at once, for example if someone you don't trust got write access to your fork: in the console, **IAM & Admin** → **Workload Identity Federation** → **paranoid-github**, click the **Status** toggle and choose **Disable**. No run can sign in after that. Turn it back on the same way, once you've checked your fork's collaborators and branch rules. Then check **Compute Engine** → **VM instances** for anything you didn't start.
 
 ### What the setup grants, and why
 
-[`deploy/gcp/bootstrap.sh`](../../deploy/gcp/bootstrap.sh) creates four custom roles for two service accounts, and grants them two built-in roles. Only your fork's runs, each in its own environment, and the project's owners, can act as them, and neither can grant itself or anyone else more.
+[Step 4](#4-do-the-one-time-setup) creates four custom roles for two service accounts, and grants them two built-in roles. Only your fork's runs, each in its own environment, and the project's owners, can act as them, and neither can grant itself or anyone else more.
 
 `paranoid-deploy`, for deploys in the `gcp` environment, which wait for your approval:
 
-| Role, where it's granted                                                                          | Permissions                                                                                                                                                      | Why                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `paranoidVms`, on the project, only for VMs and disks named `paranoid-*` in the zone              | `compute.instances.create`, `.delete`, `.get`, `.getSerialPortOutput`, `.setLabels`, `.setMetadata`, `.setTags`; `compute.disks.create`, `.delete`, `.setLabels` | Create the VM with its labels, startup script and network tag, and its boot disk, with the same labels. Delete them. Read the VM's serial console to show why a setup failed. An IAM condition on the name and zone keeps it from any other VM. |
-| `paranoidList`, on the project                                                                    | `compute.instances.list`, `compute.disks.list`, `compute.zoneOperations.get`                                                                                     | Find Paranoid's VMs and leftover disks, and wait for a create or delete to finish. Google can't limit listing by name.                                                                                                                          |
-| `paranoidSubnet`, on the `paranoid` subnet only                                                   | `compute.subnetworks.use`, `compute.subnetworks.useExternalIp`                                                                                                   | Put the VM on Paranoid's network, with an external IP address. Not on any other network.                                                                                                                                                        |
-| `roles/storage.objectUser`, on the `<project-id>-paranoid` bucket only                            | Read, write and delete objects in it                                                                                                                             | Read and update the ledger.                                                                                                                                                                                                                     |
-| `roles/iam.workloadIdentityUser`, on the service account, for your repository's `gcp` environment | `iam.serviceAccounts.getAccessToken` and similar                                                                                                                 | Lets GitHub runs act as the service account. The Workload Identity provider accepts only your fork's `main` branch, by the repository's and owner's numeric IDs, which can't be reused, and only a run in `gcp` can act as this account.        |
+| Role, where it's granted                                                                          | Permissions                                                                                                                                                      | Why                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paranoidVms`, on the project, only for VMs and disks named `paranoid-*` in the zone              | `compute.instances.create`, `.delete`, `.get`, `.getSerialPortOutput`, `.setLabels`, `.setMetadata`, `.setTags`; `compute.disks.create`, `.delete`, `.setLabels` | Create the VM with its labels, startup script and network tag, and its boot disk, with the same labels. Delete them. Read the VM's serial console to show why a setup failed. An IAM condition on the name and zone keeps it from any other VM.                                                                                        |
+| `paranoidList`, on the project                                                                    | `compute.instances.list`, `compute.disks.list`, `compute.zoneOperations.get`                                                                                     | Find Paranoid's VMs and leftover disks, and wait for a create or delete to finish. Google can't limit listing by name.                                                                                                                                                                                                                 |
+| `paranoidSubnet`, on the project                                                                  | `compute.subnetworks.use`, `compute.subnetworks.useExternalIp`                                                                                                   | Put the VM on Paranoid's network, with an external IP address. Google can grant this on one subnet, but not from the console, and IAM conditions don't apply to subnets, so it's granted on the project, whose only subnet is `paranoid` once step 4 has deleted the `default` network. The deploy always picks the `paranoid` subnet. |
+| `roles/storage.objectUser`, on the `<project-id>-paranoid` bucket only                            | Read, write and delete objects in it                                                                                                                             | Read and update the ledger.                                                                                                                                                                                                                                                                                                            |
+| `roles/iam.workloadIdentityUser`, on the service account, for your repository's `gcp` environment | `iam.serviceAccounts.getAccessToken` and similar                                                                                                                 | Lets GitHub runs act as the service account. The Workload Identity provider accepts only your fork's `main` branch, by the repository's and owner's numeric IDs, which can't be reused, and only a run in `gcp` can act as this account.                                                                                               |
 
 `paranoid-cleanup`, for Stop and the hourly cleanup in the `gcp-cleanup` environment, which don't wait for approval:
 
@@ -382,33 +481,48 @@ It doesn't get `iam.serviceAccounts.actAs`, because the VM has no service accoun
 
 The run's log says which step failed and why. There's no SSH, so you can't log in to a server to look. The errors every provider shares, such as the preflight's, the approval, the cost limit, "didn't come up in time" and the HTTPS certificate, are in [What every guide shares](README.md#troubleshooting). When the app doesn't come up, the Google Cloud run also shows the VM's setup log from its serial console. These are Google Cloud's own:
 
-| What you see                                                                                                                | What to do                                                                                                                                                                                                                                                                        |
-| --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Sign in to Google Cloud" fails with `unauthorized_client` or "The given credential is rejected by the attribute condition" | Google Cloud only accepts runs of your fork's `main` branch in the `gcp` and `gcp-cleanup` environments. Start it on `main`, and check each environment's `GCP_SERVICE_ACCOUNT`. If you renamed or re-created the fork, run the setup script again with the new `<owner>/<repo>`. |
-| A permission error such as 403 on `iam.serviceAccounts.getAccessToken`                                                      | The service account can't be used by the run. Run the setup script again, wait a minute, and retry: new permissions can take a few minutes to apply.                                                                                                                              |
-| A permission error such as 403 on `compute.instances.create` or another `compute` permission                                | The zone or region variable doesn't match the setup. Run the setup script again and set the variables it prints. If it persists, the role may lack a permission: open an issue with the error.                                                                                    |
-| "This deployment could cost up to ..., but only ... is left"                                                                | The month's [spending limit](#the-spending-limits) is used up. Use a shorter lifetime, as the message says, wait until next month, or raise `GCP_MONTHLY_BUDGET_USD`.                                                                                                             |
-| "deploy/gcp/prices.json has no prices for ..."                                                                              | Your region isn't in the price file. Use one of the regions it has, or add yours from Google's pricing pages.                                                                                                                                                                     |
-| "Compute Engine API has not been used in project ... or it is disabled"                                                     | Run the setup script, which turns it on, and wait a few minutes.                                                                                                                                                                                                                  |
-| "billing account ... is disabled", or "The billing account is closed"                                                       | Link the project to a working billing account, as in [step 3](#3-prepare-the-account). A free trial that's over needs **Activate** in the console.                                                                                                                                |
-| `ZONE_RESOURCE_POOL_EXHAUSTED`, or the zone has no capacity                                                                 | Google has no `e2-micro` free in that zone right now. Try again later, or run the setup script with another region.                                                                                                                                                               |
-| VMs stay after shutting down                                                                                                | Clean up Google Cloud isn't running: GitHub delays scheduled runs, and turns them off after 60 days without activity. Open **Actions** → **Clean up Google Cloud**, enable it if GitHub disabled it, and run it by hand.                                                          |
-| The setup script says the budget couldn't be created                                                                        | Your Google account isn't an administrator of the billing account. Create the budget in the console, or ask the administrator.                                                                                                                                                    |
+| What you see                                                                                                                | What to do                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| "Sign in to Google Cloud" fails with `unauthorized_client` or "The given credential is rejected by the attribute condition" | Google Cloud only accepts runs of your fork's `main` branch in the `gcp` and `gcp-cleanup` environments. Start it on `main`, and check each environment's `GCP_SERVICE_ACCOUNT`. If you renamed or re-created the fork, its IDs changed: put the new ones in the provider's attribute condition and the two grants, as in [step 4](#workload-identity-federation). |
+| A permission error such as 403 on `iam.serviceAccounts.getAccessToken`                                                      | The service account can't be used by the run. Check its grant in the pool's **Connected service accounts** tab, as in [step 4](#workload-identity-federation), wait a minute, and retry: new permissions can take a few minutes to apply.                                                                                                                          |
+| A permission error such as 403 on `compute.instances.create` or another `compute` permission                                | The zone or region variable doesn't match the setup: check `GCP_ZONE` against the zone in the VM roles' [conditions](#what-each-service-account-may-do), and `GCP_REGION` against the `paranoid` subnet's region. If it persists, the role may lack a permission: open an issue with the error.                                                                    |
+| "This deployment could cost up to ..., but only ... is left"                                                                | The month's [spending limit](#the-spending-limits) is used up. Use a shorter lifetime, as the message says, wait until next month, or raise `GCP_MONTHLY_BUDGET_USD`.                                                                                                                                                                                              |
+| "deploy/gcp/prices.json has no prices for ..."                                                                              | Your region isn't in the price file. Use one of the regions it has, or add yours from Google's pricing pages.                                                                                                                                                                                                                                                      |
+| "Compute Engine API has not been used in project ... or it is disabled"                                                     | Turn it on as in [step 3](#turn-on-the-services), and wait a few minutes.                                                                                                                                                                                                                                                                                          |
+| "billing account ... is disabled", or "The billing account is closed"                                                       | Link the project to a working billing account, as in [step 3](#3-prepare-the-account). A free trial that's over needs **Activate** in the console.                                                                                                                                                                                                                 |
+| `ZONE_RESOURCE_POOL_EXHAUSTED`, or the zone has no capacity                                                                 | Google has no `e2-micro` free in that zone right now. Try again later, or use another zone of the region: change `GCP_ZONE` and the zone in the VM roles' [conditions](#what-each-service-account-may-do).                                                                                                                                                         |
+| VMs stay after shutting down                                                                                                | Clean up Google Cloud isn't running: GitHub delays scheduled runs, and turns them off after 60 days without activity. Open **Actions** → **Clean up Google Cloud**, enable it if GitHub disabled it, and run it by hand.                                                                                                                                           |
+| **Create budget** isn't in **Budgets & alerts**                                                                             | Your Google account isn't an administrator of the billing account. Ask its administrator to create the budget.                                                                                                                                                                                                                                                     |
 
 ## Removing everything
 
-1. Run **Stop Google Cloud**.
-2. Run the teardown script. It removes the VMs, disks, network, bucket and ledger, service account, roles, Workload Identity Federation and the budget alert:
+The simplest complete removal is shutting down the project, because everything Paranoid made in Google Cloud is in it, apart from the budget. In this order:
 
-   ```bash
-   deploy/gcp/teardown.sh <project-id>
-   ```
+1. Run **Stop Google Cloud**, and wait until it's green. If it can't run, the shutdown in step 3 deletes the VMs anyway.
+2. In your fork, delete both environments: **Settings** → **Environments** → **gcp** → **Delete environment**, and the same for **gcp-cleanup**. That deletes their variables too. Then delete the repository variables starting with `GCP_` in **Settings** → **Secrets and variables** → **Actions** → **Variables**.
+3. In the console, with `<project-id>` chosen: **IAM & Admin** → **Settings** → **Shut down**. Type the project ID and click **Shut down**.
+4. **Billing** → **Budgets & alerts**: tick `paranoid-<project-id>` and click **Delete**. The budget belongs to the billing account, not the project, so the shutdown leaves it.
 
-   The Google Cloud services it turned on stay on, which costs nothing. Google keeps deleted roles and Workload Identity Federation for 30 to 37 days, so they can be restored, and then removes them. Running the setup script again restores them.
+Shutting down the project takes with it everything in it: any VM and disk, the `paranoid` network and its firewall rule, the bucket and its ledgers, both service accounts and their grants, the four custom roles, Workload Identity Federation and the turned-on services. It stops billing for the project at once, and nothing in it can run or cost anything from then on. Google keeps the project for 30 days, while an owner can still restore it in **IAM & Admin** → **Manage resources** → **Pending deletion**, and then deletes it for good. Its project ID can't be used again. Your billing account and its past bills stay.
 
-3. In your fork, delete both environments: **Settings** → **Environments** → **gcp** → **Delete environment**, and the same for **gcp-cleanup**. That deletes their variables too. Then delete the repository variables starting with `GCP_` in **Settings** → **Secrets and variables** → **Actions** → **Variables**.
-4. To remove everything at once, delete the project instead: in the console, **IAM & Admin** → **Settings** → **Shut down**. Google deletes it after 30 days, and it can't cost anything from then on.
-5. To close your billing account: **Billing** → **Account management** → **Close billing account**. You're billed for what was used up to then. To delete the whole Google account, see [Google's account settings](https://myaccount.google.com).
+**If the project holds other things you want to keep**, delete Paranoid's pieces one by one instead, in this order, after steps 1 and 2:
+
+1. **IAM & Admin** → **Workload Identity Federation**: tick `paranoid-github` and click **Delete**. Its provider goes with it, and no run can sign in from then on.
+2. **IAM & Admin** → **IAM**: tick both service accounts' rows and click **Remove access**. Then **IAM & Admin** → **Service accounts**: tick `paranoid-deploy` and `paranoid-cleanup` and click **Delete**.
+3. **IAM & Admin** → **Roles**: tick the four roles whose titles start with `Paranoid:` and click **Delete**.
+4. **Cloud Storage** → **Buckets**: tick `<project-id>-paranoid`, click **Delete** and type `DELETE`. Its ledgers go with it.
+5. **VPC network** → **Firewall**: delete `paranoid-allow-web`. Then **VPC network** → **VPC networks** → **paranoid** → **Delete VPC network**, which deletes its subnet too.
+6. **Billing** → **Budgets & alerts**: delete `paranoid-<project-id>`.
+
+The turned-on services stay on, which costs nothing. Google keeps deleted roles and the pool for 30 to 37 days, while you can still restore them, and then removes them.
+
+**Check that nothing is left:**
+
+- In GitHub, **Settings** → **Environments** has no `gcp` or `gcp-cleanup`, and **Variables** has nothing starting with `GCP_`.
+- In the console, **IAM & Admin** → **Manage resources** lists `<project-id>` under **Pending deletion**, or, if you kept the project, [Checking nothing is left](#checking-nothing-is-left) finds no VM or disk, and **Workload Identity Federation**, **Service accounts**, **Roles**, **Buckets**, **Firewall** and **VPC networks** have nothing named `paranoid`.
+- **Billing** → **Budgets & alerts** has no `paranoid-<project-id>`, and **Billing** → **Reports**, a day or two later, shows no new cost for the project.
+
+To close your billing account too: **Billing** → **Account management** → **Close billing account**. You're billed for what was used up to then. To delete the whole Google account, see [Google's account settings](https://myaccount.google.com).
 
 ## Privacy
 
