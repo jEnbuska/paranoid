@@ -23,7 +23,7 @@ shared_settings
 [[ $REGION =~ ^[a-z][a-z0-9]{2,30}$ ]] ||
   fail "AZURE_REGION must be an Azure region such as swedencentral or germanywestcentral, not '$REGION'."
 [[ $RESOURCE_GROUP =~ ^[A-Za-z0-9_()-]{1,90}$ ]] ||
-  fail "AZURE_RESOURCE_GROUP must be the resource group bootstrap.sh made, such as paranoid, not '$RESOURCE_GROUP'."
+  fail "AZURE_RESOURCE_GROUP must be the resource group from step 4 of docs/deploy/azure.md, such as paranoid, not '$RESOURCE_GROUP'."
 [[ $VM_SIZE =~ ^Standard_[A-Za-z0-9_]{1,40}$ ]] ||
   fail "AZURE_VM_SIZE must be a VM size such as Standard_B2ats_v2, not '$VM_SIZE'."
 [[ $IMAGE =~ ^[A-Za-z0-9._-]+:[A-Za-z0-9._-]+:[A-Za-z0-9._-]+:[A-Za-z0-9._-]+$ ]] ||

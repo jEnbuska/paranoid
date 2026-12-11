@@ -2,7 +2,7 @@
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
   "contentVersion": "1.0.0.0",
   "metadata": {
-    "description": "The backstop that deletes Paranoid VMs outside GitHub: a Logic App (Consumption plan) with a system-assigned managed identity, which bootstrap.sh gives the Paranoid cleaner role on the resource group. Each run lists the VMs tagged app=paranoid, checks each every 2 minutes, and deletes it with its NIC, public IP and disk once Azure has finished creating it and it's stopped, or once it's past its expires tag (Unix seconds, compared with the time now in seconds since 1970: ticks are 100 ns since year 1, and 621355968000000000 of them is 1970-01-01). deploy-azure.yml starts a run for each new VM, and the daily trigger catches anything left. It holds no secret: Azure gives the identity its tokens."
+    "description": "The backstop that deletes Paranoid VMs outside GitHub: a Logic App (Consumption plan) with a system-assigned managed identity, which is given the Paranoid cleaner role on the resource group in step 4 of docs/deploy/azure.md, where this template is pasted into the portal. Each run lists the VMs tagged app=paranoid, checks each every 2 minutes, and deletes it with its NIC, public IP and disk once Azure has finished creating it and it's stopped, or once it's past its expires tag (Unix seconds, compared with the time now in seconds since 1970: ticks are 100 ns since year 1, and 621355968000000000 of them is 1970-01-01). deploy-azure.yml starts a run for each new VM, and the daily trigger catches anything left. It holds no secret: Azure gives the identity its tokens."
   },
   "parameters": {
     "name": {

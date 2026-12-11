@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deletes Paranoid VMs on Azure, with their disks, NICs and public IPs. The
 # az CLI is signed in as paranoid-deployer or paranoid-cleaner, and
-# RESOURCE_GROUP is the resource group bootstrap.sh made.
+# RESOURCE_GROUP is the resource group from step 4 of docs/deploy/azure.md.
 #
 # Usage:
 #   delete-servers.sh all          every VM, running or not
@@ -32,7 +32,7 @@ here=$(dirname "$0")
 delete_mode '[0-9]+' "$@"
 # Stop and cleanup pass it straight from the variable, so it's checked here
 [[ $RESOURCE_GROUP =~ ^[A-Za-z0-9_()-]{1,90}$ ]] ||
-  fail "AZURE_RESOURCE_GROUP must be the resource group bootstrap.sh made, such as paranoid, not '$RESOURCE_GROUP'."
+  fail "AZURE_RESOURCE_GROUP must be the resource group from step 4 of docs/deploy/azure.md, such as paranoid, not '$RESOURCE_GROUP'."
 rg=$RESOURCE_GROUP
 now=$(date +%s)
 
