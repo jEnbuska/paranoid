@@ -6,11 +6,9 @@
 set -euo pipefail
 
 here=$(dirname "$0")
-
-fail() {
-  echo "::error::$1"
-  exit 1
-}
+# fail, as every deploy script reports an error
+# shellcheck source=deploy/ci/shared-settings.sh
+. "$here/../ci/shared-settings.sh"
 
 setup="Run deploy/aws/bootstrap.sh and set the variables it prints (docs/deploy/aws.md)."
 [[ $ROLE_ARN =~ ^arn:aws:iam::[0-9]{12}:role/paranoid-cleanup$ ]] ||

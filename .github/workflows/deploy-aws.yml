@@ -79,13 +79,6 @@ jobs:
       actions: read
       # For the OIDC token that the deploy role trusts
       id-token: write
-    # The preflight, the job's first step, checks every variable that's set,
-    # so the later steps read them as they are.
-    env:
-      MAX_EGRESS_MBIT: ${{ vars.MAX_EGRESS_MBIT || '2' }}
-      MAX_DEPLOY_COST_USD: ${{ vars.MAX_DEPLOY_COST_USD || '1' }}
-      REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
-      INSTANCE_TYPE: ${{ vars.AWS_INSTANCE_TYPE || 't4g.micro' }}
 
     steps:
       - name: Check out the code
@@ -110,6 +103,11 @@ jobs:
         env:
           MAX_INVITES: ${{ inputs.max_invites || vars.MAX_INVITES || '5' }}
           LIFETIME_MINUTES: ${{ inputs.lifetime_minutes || vars.LIFETIME_MINUTES || '60' }}
+          MAX_EGRESS_MBIT: ${{ vars.MAX_EGRESS_MBIT || '2' }}
+          MAX_DEPLOY_COST_USD: ${{ vars.MAX_DEPLOY_COST_USD || '1' }}
+          RUN_ID: ${{ github.run_id }}
+          REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+          INSTANCE_TYPE: ${{ vars.AWS_INSTANCE_TYPE || 't4g.micro' }}
           ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
         run: bash deploy/aws/settings.sh
 
@@ -170,17 +168,10 @@ jobs:
           URL: ${{ steps.create.outputs.url }}
           EXPIRES: ${{ steps.create.outputs.expires }}
         run: |
-          shutdown=$(date -u -d "@$EXPIRES" '+%Y-%m-%d %H:%M UTC')
-          {
-            echo "## Paranoid is running"
-            echo
-            echo "**<$URL>**"
-            echo
-            echo "- It shuts down once $MAX_INVITES invites are finished, or at $shutdown at the latest. Chats that have started keep working after that."
-            echo "- It's a $INSTANCE_TYPE instance in $REGION. Shutting down terminates it, and so does the Stop AWS workflow, right away."
-            echo "- If it doesn't shut itself down, its backstop schedule terminates it a few minutes after that, and Clean up AWS within the hour."
-            echo "- The most it can cost is \$$WORST_CASE_USD."
-          } >> "$GITHUB_STEP_SUMMARY"
+          bash deploy/ci/write-summary.sh --url "$URL" --expires "$EXPIRES" \
+            --invites "$MAX_INVITES" --size "$INSTANCE_TYPE" --region "$REGION" \
+            --cost "$WORST_CASE_USD" \
+            --deleted-by "Shutting down terminates it, and so does the Stop AWS workflow, right away. If it doesn't shut itself down, its backstop schedule terminates it a few minutes after that, and Clean up AWS within the hour."
 
       # Also when the run is cancelled, for example by stop-aws.yml
       - name: Delete the server after a failed deploy

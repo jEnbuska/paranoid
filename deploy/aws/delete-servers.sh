@@ -19,23 +19,15 @@ set -euo pipefail
 here=$(dirname "$0")
 # shellcheck source=deploy/aws/names.sh
 . "$here/names.sh"
+# The mode, the same for every provider: sets mode, and run for run <id>
+# shellcheck source=deploy/ci/delete-mode.sh
+. "$here/../ci/delete-mode.sh"
+delete_mode '[0-9]+' "$@"
 
 filters=("Name=tag:$TAG_KEY,Values=$TAG_VALUE" "Name=instance-state-name,Values=pending,running,stopping,stopped")
-mode=${1:-}
-case "$mode" in
-  all | finished) ;;
-  run)
-    [[ ${2:-} =~ ^[0-9]+$ ]] || {
-      echo "Usage: $0 run <run-id>" >&2
-      exit 2
-    }
-    filters+=("Name=tag:run,Values=$2")
-    ;;
-  *)
-    echo "Usage: $0 all | finished | run <run-id>" >&2
-    exit 2
-    ;;
-esac
+if [ "$mode" = run ]; then
+  filters+=("Name=tag:run,Values=$run")
+fi
 
 # ID, state and expiry time of each. An instance without a valid expiry tag
 # counts as expired.
