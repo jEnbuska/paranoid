@@ -2,8 +2,9 @@
 # Starts the Paranoid instance on EC2 and its backstop schedule, and writes
 # its ID, host, URL and expiry time to GITHUB_OUTPUT.
 #
-# Reads REPOSITORY and COMMIT (what the instance fetches), RUN_ID, the
-# inputs settings.sh checked, and the variables the deploy preflight checked
+# Reads REPOSITORY and COMMIT (what the instance fetches), RUN_ID, which
+# settings.sh checked and passed on through GITHUB_ENV, the other settings it
+# checked, and the variables the deploy preflight checked
 # (deploy/aws/requirements.json). The aws CLI has the deploy role's short-lived
 # credentials from the job's OIDC token. The instance gets no credentials:
 # it has no role, and its user data holds no secret.
@@ -20,6 +21,8 @@ fail() {
 
 [[ $REPOSITORY =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Unexpected repository name: $REPOSITORY"
 [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || fail "Unexpected commit: $COMMIT"
+# Checked here again, though settings.sh checks it: it goes into the
+# instance's Name and run tags, and each script checks what it writes (#141).
 [[ $RUN_ID =~ ^[0-9]+$ ]] || fail "Unexpected run ID: $RUN_ID"
 # Checked here too, though the preflight checks them (#141). The security
 # group goes into run-instances' shorthand syntax, where a comma would add

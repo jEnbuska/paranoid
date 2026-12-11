@@ -79,6 +79,12 @@ jobs:
       actions: read
       # For the OIDC token that the deploy role trusts
       id-token: write
+    # The region and instance type, which the sign-in step reads as
+    # env.REGION. The preflight checks them first, and settings.sh again,
+    # before any step uses them.
+    env:
+      REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      INSTANCE_TYPE: ${{ vars.AWS_INSTANCE_TYPE || 't4g.micro' }}
 
     steps:
       - name: Check out the code
@@ -106,8 +112,6 @@ jobs:
           MAX_EGRESS_MBIT: ${{ vars.MAX_EGRESS_MBIT || '2' }}
           MAX_DEPLOY_COST_USD: ${{ vars.MAX_DEPLOY_COST_USD || '1' }}
           RUN_ID: ${{ github.run_id }}
-          REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
-          INSTANCE_TYPE: ${{ vars.AWS_INSTANCE_TYPE || 't4g.micro' }}
           ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
         run: bash deploy/aws/settings.sh
 
@@ -153,7 +157,6 @@ jobs:
           SECURITY_GROUP_ID: ${{ vars.AWS_SECURITY_GROUP_ID }}
           REPOSITORY: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
         run: bash deploy/aws/create-server.sh
 
       # The server installs and builds the app first, which takes a few
