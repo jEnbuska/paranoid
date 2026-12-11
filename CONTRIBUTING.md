@@ -123,7 +123,7 @@ A hotfix is a `hotfix/*` branch into `dev` that doesn't need an issue. It's rele
 
 ## Dependabot
 
-Dependabot does one job here: it keeps the GitHub Actions in our workflows and composite actions (`.github/actions`) up to date. [`.github/dependabot.yml`](.github/dependabot.yml) checks `dev` weekly and opens one PR into `dev` with every action that has a newer release. Every action is pinned to a commit SHA, with its version in a comment on the same line (`uses: actions/checkout@<sha> # v7.0.1`), and Dependabot updates both. It skips releases less than a week old, so a hijacked release has time to be noticed first.
+Dependabot does one job here: it keeps the GitHub Actions in our workflows up to date. [`.github/dependabot.yml`](.github/dependabot.yml) checks `dev` weekly and opens one PR into `dev` with every action that has a newer release. Every action is pinned to a commit SHA, with its version in a comment on the same line (`uses: actions/checkout@<sha> # v7.0.1`), and Dependabot updates both. It skips releases less than a week old, so a hijacked release has time to be noticed first.
 
 - **Its PRs don't link an issue.** `dependabot.yml` can't set a PR's description, so `PR rules` lets a PR through without one when Dependabot opened it from a `dependabot/*` branch. Both have to hold: anyone who can push can name a branch `dependabot/*`. Everything else applies as usual: CI runs everything, because the PR changes workflows, and the maintainer reviews and merges it.
 - **Its PR titles are Dependabot's own**, not the branch name.

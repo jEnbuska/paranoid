@@ -1,6 +1,6 @@
 # CI, workflows and actions
 
-Rules for `.github/`, on top of the root [CLAUDE.md](../CLAUDE.md), which has what a session does about a CI failure, an audit finding or a CodeQL alert on its PR. The deploy workflows (`*-<provider>.yml`) and `actions/deploy-preflight` also follow [`deploy/CLAUDE.md`](../deploy/CLAUDE.md): read it before changing them.
+Rules for `.github/`, on top of the root [CLAUDE.md](../CLAUDE.md), which has what a session does about a CI failure, an audit finding or a CodeQL alert on its PR. The deploy workflows (`deploy-<provider>.yml` and `stop-<provider>.yml`) also follow [`deploy/CLAUDE.md`](../deploy/CLAUDE.md): read it before changing them.
 
 ## CI
 
@@ -10,7 +10,7 @@ Rules for `.github/`, on top of the root [CLAUDE.md](../CLAUDE.md), which has wh
   - A PR into `dev` that changes a `package.json` or `pnpm-lock.yaml` runs a dependency check, a step in the checks job: `pnpm audit` on the PR and on its base, failing only on a known vulnerability of high severity or worse that the PR adds, with the package, advisory and fixed version in the log and job summary (`scripts/audit-report.mts`). GitHub's dependency review can't read pnpm 12's two-document lockfile, so it isn't used.
   - The full audit is required before merging into `main`: every PR into `main` and every push to it runs `pnpm audit --audit-level=high` over the whole tree in that same step, whatever files changed, and a finding fails the required checks job and blocks the release.
   - `audit.yml` audits the whole tree weekly, and from `workflow_dispatch`, because a new advisory can appear for a dependency nobody touched. A finding opens one issue labeled `bug` and `todo`, or updates the open one, and never fails a PR.
-  - Dependabot (`.github/dependabot.yml`) only keeps the actions current, in the workflows and in the composite actions under `.github/actions`, and doesn't check npm dependencies: `pnpm audit` is the real dependency check. CONTRIBUTING.md's "Dependabot" is the one place for what it does and doesn't do, and why. Keep every action pinned to a SHA with its `# vX.Y.Z` comment, which is what Dependabot updates.
+  - Dependabot (`.github/dependabot.yml`) only keeps the actions in the workflows current, and doesn't check npm dependencies: `pnpm audit` is the real dependency check. CONTRIBUTING.md's "Dependabot" is the one place for what it does and doesn't do, and why. Keep every action pinned to a SHA with its `# vX.Y.Z` comment, which is what Dependabot updates.
   - CodeQL code scanning runs as GitHub's default setup, turned on in the repository's settings, so there is no workflow file for it. It analyses the TypeScript and JavaScript and the GitHub Actions workflows (such as `${{ }}` inside `run:`, or too-broad `permissions`) on every PR into `dev` and `main`, every push to them, and weekly. It skips dot-folders such as `.claude`. Its results are the `CodeQL` check, and its alerts are under the repository's Security tab. It's required: the `dev` and `main` rulesets' "Require code scanning results" rule, with CodeQL, blocks a PR's merge on an alert.
   - The end-to-end tests run for changes under `packages/` (except docs) and to the root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` and `.nvmrc`. Every other change runs only the checks.
   - A change to `ci.yml` runs everything.

@@ -13,7 +13,7 @@ This file holds the rules that apply whatever the task. Each area's own rules ar
 - [`packages/shared-lib/CLAUDE.md`](packages/shared-lib/CLAUDE.md): shared code.
 - [`packages/e2e/CLAUDE.md`](packages/e2e/CLAUDE.md): end-to-end tests.
 - [`.github/CLAUDE.md`](.github/CLAUDE.md): CI, workflows and actions.
-- [`deploy/CLAUDE.md`](deploy/CLAUDE.md): deployment. Its rules also cover the deploy workflows, `.github/actions/deploy-preflight`, `docs/deploy/` and `packages/deploy`, so read it before changing any of them.
+- [`deploy/CLAUDE.md`](deploy/CLAUDE.md): deployment. Its rules also cover the deploy workflows and `docs/deploy/`, so read it before changing any of them.
 
 Before opening, updating, rebasing or marking ready a PR, or answering its comments or CI failures, use the `pull-requests` skill (`.claude/skills/pull-requests`). It has the steps and commands; the rules it follows are all in this file.
 
@@ -40,7 +40,7 @@ Vulnerabilities are reported privately, through the repository's "Report a vulne
 
 ## Monorepo
 
-pnpm workspace (`pnpm-workspace.yaml`) with five packages: `packages/client-app` (React + Vite), `packages/signaling-server` (socket.io, run by Node.js directly from TypeScript), `packages/shared-lib` (shared utils and socket event types, imported as source as `shared-lib/...`), `packages/deploy` (the deploy workflows' worst-case cost check and preflight, and their CLIs, run by Node.js directly from TypeScript, with each provider's price file and requirements in `deploy/<provider>/prices.json` and `requirements.json`) and `packages/e2e` (Playwright tests).
+pnpm workspace (`pnpm-workspace.yaml`) with four packages: `packages/client-app` (React + Vite), `packages/signaling-server` (socket.io, run by Node.js directly from TypeScript), `packages/shared-lib` (shared utils and socket event types, imported as source as `shared-lib/...`) and `packages/e2e` (Playwright tests). The deploy's server setup and scripts are in `deploy/`, outside the workspace.
 
 ## Installing dependencies
 
@@ -64,15 +64,15 @@ pnpm workspace (`pnpm-workspace.yaml`) with five packages: `packages/client-app`
 - `pnpm test:e2e`: Playwright tests, on their own ports. Install browsers first: `pnpm --filter e2e exec playwright install chromium firefox webkit`.
 - `pnpm format` / `pnpm format:check`: oxfmt over the whole repo.
 - `pnpm knip`: unused files, exports and dependencies in every workspace. After knip's own table, `scripts/knip-explain.mts` explains each finding and how to fix it.
-- `pnpm check:deploy-docs`: checks that `docs/deploy/` lists what the deploy workflows use, and that the preflight's `requirements.json` lists agree with it (see `deploy/CLAUDE.md`).
+- `pnpm check:deploy-docs`: checks that `docs/deploy/` lists every environment, variable and secret the deploy workflows use, and nothing they don't (see `deploy/CLAUDE.md`).
 - One package: `pnpm --filter <package> <script>`.
 
 Before finishing a change, run `pnpm typecheck`, `pnpm lint`, `pnpm knip`, `pnpm format:check` (or `pnpm format` to fix it) and `pnpm test`, `pnpm build` and `pnpm test:e2e` for client or signaling changes, and `pnpm check:deploy-docs` for deploy workflow or `docs/deploy/` changes. CI runs these too (see `.github/CLAUDE.md`).
 
 ## Tooling
 
-- Node.js 24 (`.nvmrc`, `engines` in `package.json`). The signaling server runs with `node src/server.ts` / `node --watch`, and the deploy workflows run `node packages/deploy/src/cli.ts` and `preflight-cli.ts`, using Node's built-in type stripping. There is no tsx, ts-node or build step; don't add one. Type errors only show up in `pnpm typecheck`.
-- Code Node runs (the server, `shared-lib` and `packages/deploy`) must be plain type-strippable TypeScript, which `tsc` enforces with `erasableSyntaxOnly` and `verbatimModuleSyntax`:
+- Node.js 24 (`.nvmrc`, `engines` in `package.json`). The signaling server runs with `node src/server.ts` / `node --watch`, using Node's built-in type stripping. There is no tsx, ts-node or build step; don't add one. Type errors only show up in `pnpm typecheck`.
+- Code Node runs (the server and `shared-lib`) must be plain type-strippable TypeScript, which `tsc` enforces with `erasableSyntaxOnly` and `verbatimModuleSyntax`:
   - Relative imports need the `.ts` extension: `import { x } from "./invites.ts"`.
   - Type-only imports use `import type`.
   - No enums, namespaces or constructor parameter properties.

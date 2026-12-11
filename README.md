@@ -215,7 +215,7 @@ GitHub Actions workflows live in [`.github/workflows`](.github/workflows):
 
 [CodeQL](https://codeql.github.com/) code scanning runs as GitHub's default setup, turned on in the repository's settings, so it has no workflow file. It analyses the TypeScript and JavaScript and the GitHub Actions workflows on every pull request into `dev` and `main`, every push to them, and weekly, and skips dot-folders such as `.claude`. Its result is the `CodeQL` check, and its alerts are under the repository's Security tab. CodeQL is required: the `main` and `dev` rulesets require its code scanning results, so an alert blocks the merge.
 
-[`.github/dependabot.yml`](.github/dependabot.yml) has Dependabot open one pull request into `dev` a week that updates the actions the workflows and the composite actions in [`.github/actions`](.github/actions) use, both the pinned SHA and its version comment. It doesn't cover npm dependencies. [CONTRIBUTING.md](CONTRIBUTING.md#dependabot) says what it does and doesn't do here.
+[`.github/dependabot.yml`](.github/dependabot.yml) has Dependabot open one pull request into `dev` a week that updates the actions the workflows use, both the pinned SHA and its version comment. It doesn't cover npm dependencies. [CONTRIBUTING.md](CONTRIBUTING.md#dependabot) says what it does and doesn't do here.
 
 The `main` and `dev` rulesets require these checks, so GitHub refuses to merge a pull request while one of them is failing. See [CONTRIBUTING.md](CONTRIBUTING.md#where-the-rules-are-enforced).
 

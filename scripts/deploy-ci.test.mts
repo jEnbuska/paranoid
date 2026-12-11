@@ -69,6 +69,7 @@ settings_line "zone: $ZONE"`,
   );
   const good = {
     MAX_EGRESS_MBIT: "2",
+    DOMAIN: "",
     RUN_ID: "12345678901",
     ZONE: "fi-hel1",
     PARANOID_HOST: "1-2-3-4.sslip.io",
@@ -81,6 +82,7 @@ settings_line "zone: $ZONE"`,
       result.written,
       [
         "MAX_EGRESS_MBIT=2",
+        "DOMAIN=",
         "RUN_ID=12345678901",
         "ZONE=fi-hel1",
         "PARANOID_HOST=1-2-3-4.sslip.io",
@@ -106,6 +108,8 @@ settings_line "zone: $ZONE"`,
     ["MAX_EGRESS_MBIT", "0", "MAX_EGRESS_MBIT must be a whole number from 1"],
     ["MAX_EGRESS_MBIT", "51", "from 1 to 50, not '51'"],
     ["MAX_EGRESS_MBIT", "1.5", "not '1.5'"],
+    ["DOMAIN", "Chat.Example.com", "DOMAIN must be a lower-case hostname"],
+    ["DOMAIN", "chat.example.com/x", "DOMAIN must be"],
     ["RUN_ID", "12a", "The run ID isn't a number"],
     ["RUN_ID", "1 2", "The run ID isn't a number"],
     ["RUN_ID", "", "The run ID isn't a number"],
@@ -150,6 +154,55 @@ settings_line "zone: $ZONE"`,
     const result = bash(settings, [], withoutRunId);
     assert.equal(result.status, 1);
     assert.ok(result.stdout.includes("The run ID isn't a number: ''"));
+  });
+
+  it("passes the owner's domain on", () => {
+    const result = bash(settings, [], { ...good, DOMAIN: "chat.example.com" });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(result.written.includes("DOMAIN=chat.example.com\n"));
+  });
+
+  describe("paranoid_host", () => {
+    const host = script(
+      "host.sh",
+      `. "${ci}/shared-settings.sh"
+paranoid_host "$1"
+echo "$PARANOID_HOST"`,
+    );
+
+    it("uses sslip.io for the reserved address", () => {
+      const result = bash(host, ["94.237.1.20"]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.stdout, "94-237-1-20.sslip.io\n");
+      assert.equal(result.written, "PARANOID_HOST=94-237-1-20.sslip.io\n");
+    });
+
+    it("uses the owner's domain when there is one", () => {
+      const result = bash(host, ["94.237.1.20"], {
+        DOMAIN: "chat.example.com",
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.written, "PARANOID_HOST=chat.example.com\n");
+    });
+
+    for (const ip of [
+      "",
+      "1.2.3",
+      "1.2.3.256",
+      "1.2.3.4\nX=1",
+      "::1",
+      "a.b.c.d",
+    ]) {
+      it(`refuses the address ${JSON.stringify(ip)}`, () => {
+        const result = bash(host, [ip]);
+        assert.equal(result.status, 1);
+        assert.ok(
+          result.stdout.includes("isn't an IPv4 address"),
+          result.stdout,
+        );
+        assert.equal(result.written, "");
+      });
+    }
   });
 
   describe("to_env", () => {
@@ -241,7 +294,7 @@ describe("write-summary.sh", () => {
     ["--size", "Standard_B2ats_v2\n<b>", "The size isn't"],
     ["--region", "NBG1", "The region isn't"],
     ["--region", "", "The region isn't"],
-    ["--stop", "Clean up Hetzner", "The stop workflow's name isn't"],
+    ["--stop", "Restart Hetzner", "The stop workflow's name isn't"],
     ["--stop", "Stop [x](y)", "The stop workflow's name isn't"],
   ]) {
     it(`refuses ${name} ${JSON.stringify(value)}`, () => {
