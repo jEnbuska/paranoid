@@ -7,11 +7,10 @@
 # MAX_DEPLOY_COST_USD and the run ID. This checks AWS's own: the region and
 # instance type, against prices.json, and the deploy role.
 #
-# The deploy preflight checks the variables first (deploy/aws/requirements.json).
-# Every value the deploy uses has its format checked here again, or in
-# create-server.sh where it's used (#141), so a change to one check can't let
-# a bad value through. Only whether a value is set at all is left to the
-# preflight.
+# Each value is checked once (#141): the deploy preflight checks what GitHub
+# holds (deploy/aws/requirements.json), and this checks the format of what
+# the deploy uses, the inputs included, before anything is written. The
+# later scripts of the job trust what this writes to GITHUB_ENV.
 set -euo pipefail
 
 here=$(dirname "$0")

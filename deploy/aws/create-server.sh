@@ -2,10 +2,16 @@
 # Starts the Paranoid instance on EC2 and its backstop schedule, and writes
 # its ID, host, URL and expiry time to GITHUB_OUTPUT.
 #
-# Reads REPOSITORY and COMMIT (what the instance fetches), RUN_ID, which
-# settings.sh checked and passed on through GITHUB_ENV, the other settings it
-# checked, and the variables the deploy preflight checked
-# (deploy/aws/requirements.json). The aws CLI has the deploy role's short-lived
+# Each value is checked once (the user's decision, #141): by the deploy
+# preflight, and then once by a script before anything uses it.
+# - RUN_ID, MAX_INVITES, LIFETIME_MINUTES, MAX_EGRESS_MBIT, REGION and
+#   INSTANCE_TYPE come checked from settings.sh, earlier in this job, through
+#   GITHUB_ENV, so they aren't checked again here.
+# - REPOSITORY and COMMIT, from GitHub's context, and SECURITY_GROUP_ID and
+#   SCHEDULER_ROLE_ARN, from the step's own env: straight from vars, reach
+#   this script another way, so it checks them below. user-data.sh, which it
+#   runs, trusts them.
+# The aws CLI has the deploy role's short-lived
 # credentials from the job's OIDC token. The instance gets no credentials:
 # it has no role, and its user data holds no secret.
 set -euo pipefail
@@ -21,12 +27,9 @@ fail() {
 
 [[ $REPOSITORY =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Unexpected repository name: $REPOSITORY"
 [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || fail "Unexpected commit: $COMMIT"
-# Checked here again, though settings.sh checks it: it goes into the
-# instance's Name and run tags, and each script checks what it writes (#141).
-[[ $RUN_ID =~ ^[0-9]+$ ]] || fail "Unexpected run ID: $RUN_ID"
-# Checked here too, though the preflight checks them (#141). The security
-# group goes into run-instances' shorthand syntax, where a comma would add
-# other options, and the scheduler role into the backstop's target.
+# The security group goes into run-instances' shorthand syntax, where a
+# comma would add other options, and the scheduler role into the backstop's
+# target.
 [[ $SECURITY_GROUP_ID =~ ^sg-[0-9a-f]{8,17}$ ]] || fail "Unexpected security group ID: $SECURITY_GROUP_ID"
 [[ $SCHEDULER_ROLE_ARN =~ ^arn:aws:iam::[0-9]{12}:role/paranoid-scheduler$ ]] ||
   fail "Unexpected scheduler role: $SCHEDULER_ROLE_ARN"

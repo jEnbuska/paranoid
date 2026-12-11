@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the settings of stop-aws.yml and cleanup-aws.yml: the cleanup role
 # they sign in as, the aws-cleanup environment's AWS_ROLE_ARN, and the region
-# they look in. The deploy preflight checks both first; each script that uses
-# a value checks its format again itself (#141).
+# they look in. The deploy preflight checks what GitHub holds first, and this
+# checks the format of what the job uses, once, before any step uses it
+# (#141).
 set -euo pipefail
 
 here=$(dirname "$0")

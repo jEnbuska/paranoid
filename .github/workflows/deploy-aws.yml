@@ -80,8 +80,8 @@ jobs:
       # For the OIDC token that the deploy role trusts
       id-token: write
     # The region and instance type, which the sign-in step reads as
-    # env.REGION. The preflight checks them first, and settings.sh again,
-    # before any step uses them.
+    # env.REGION. The preflight checks what GitHub holds, and settings.sh
+    # checks them before any step uses them.
     env:
       REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
       INSTANCE_TYPE: ${{ vars.AWS_INSTANCE_TYPE || 't4g.micro' }}
@@ -102,9 +102,9 @@ jobs:
           environment: aws
           vars: ${{ toJSON(vars) }}
 
-      # The workflow's inputs, which override two of the variables and which
-      # the preflight doesn't see, and, again, every setting that reaches the
-      # server (#141).
+      # The settings the job uses, once (#141): the workflow's inputs, which
+      # override two of the variables and which the preflight doesn't see,
+      # and the variables' format. The later scripts trust what it passes on.
       - name: Check the settings
         env:
           MAX_INVITES: ${{ inputs.max_invites || vars.MAX_INVITES || '5' }}

@@ -3,27 +3,15 @@
 # with its ${...} values filled in, then public-host.yaml, as the two parts of
 # a MIME multipart message, which cloud-init reads part by part.
 #
-# Reads REPOSITORY, COMMIT, MAX_INVITES, LIFETIME_MINUTES and MAX_EGRESS_MBIT.
-# settings.sh, the deploy preflight and create-server.sh check them first;
-# they're checked again here, so nothing unchecked can reach the user data. PARANOID_HOST is left empty:
-# the instance's public address isn't known yet, and public-host.yaml fills
-# it in on the instance.
+# Reads REPOSITORY, COMMIT, MAX_INVITES, LIFETIME_MINUTES and MAX_EGRESS_MBIT,
+# which come checked, once (#141): the last three from settings.sh, through
+# GITHUB_ENV, and REPOSITORY and COMMIT from create-server.sh, which runs
+# this. PARANOID_HOST is left empty: the instance's public address isn't known
+# yet, and public-host.yaml fills it in on the instance.
 set -euo pipefail
 
 here=$(dirname "$0")
 boundary="==paranoid-user-data=="
-
-check() {
-  [[ $2 =~ $3 ]] || {
-    echo "Unexpected $1: '$2'" >&2
-    exit 1
-  }
-}
-check REPOSITORY "$REPOSITORY" '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
-check COMMIT "$COMMIT" '^[0-9a-f]{40}$'
-check MAX_INVITES "$MAX_INVITES" '^[1-9][0-9]{0,4}$'
-check LIFETIME_MINUTES "$LIFETIME_MINUTES" '^[1-9][0-9]{0,3}$'
-check MAX_EGRESS_MBIT "$MAX_EGRESS_MBIT" '^[1-9][0-9]?$'
 
 PARANOID_HOST=
 export REPOSITORY COMMIT MAX_INVITES LIFETIME_MINUTES MAX_EGRESS_MBIT PARANOID_HOST
