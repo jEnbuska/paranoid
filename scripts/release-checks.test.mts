@@ -61,7 +61,8 @@ const alert = (number: number, rule: Record<string, unknown>) => ({
   rule,
 });
 
-// A release that passes every check. Keys are matched in this order.
+// A release, from staging into main, that passes every check. Keys are
+// matched in this order.
 const DEFAULTS: Record<string, Route> = {
   "pr list": {
     body: [
@@ -74,7 +75,7 @@ const DEFAULTS: Record<string, Route> = {
       },
     ],
   },
-  "branches/dev": { body: { commit: { sha: HEAD } } },
+  "o/r/branches/staging": { body: { commit: { sha: HEAD } } },
   "rules/branches/main": {
     body: [
       {
@@ -128,7 +129,17 @@ function bash(env: NodeJS.ProcessEnv) {
   );
 }
 
-async function run(overrides: Record<string, Route> = {}) {
+// A promote, from dev into staging, that passes every check.
+const PROMOTE: Record<string, Route> = {
+  "o/r/branches/dev": DEFAULTS["o/r/branches/staging"],
+  "rules/branches/staging": DEFAULTS["rules/branches/main"],
+  [`compare/staging...${HEAD}`]: DEFAULTS[`compare/main...${HEAD}`],
+};
+
+async function run(
+  overrides: Record<string, Route> = {},
+  branches = { SOURCE: "staging", TARGET: "main" },
+) {
   const dir = mkdtempSync(path.join(tmpdir(), "release-checks-"));
   writeFileSync(path.join(dir, "gh"), FAKE_GH);
   chmodSync(path.join(dir, "gh"), 0o755);
@@ -142,11 +153,18 @@ async function run(overrides: Record<string, Route> = {}) {
   writeFileSync(output, "");
   // CI sets these for its own steps, so they're replaced, not inherited.
   const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const name of ["EXPECTED_SHA", "GITHUB_STEP_SUMMARY"]) delete env[name];
+  for (const name of [
+    "EXPECTED_SHA",
+    "GITHUB_STEP_SUMMARY",
+    "SOURCE",
+    "TARGET",
+  ])
+    delete env[name];
   const result = await bash({
     ...env,
     PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,
     GITHUB_REPOSITORY: "o/r",
+    ...branches,
     GITHUB_OUTPUT: output,
     FAKE_GH_ROUTES: path.join(dir, "routes.json"),
     FAKE_GH_LOG: log,
@@ -182,8 +200,67 @@ describe("release-checks.sh", { concurrency: true }, () => {
   });
 
   it("stops at check 1 without a release PR", async () => {
-    assertFails(await run({ "pr list": { body: [] } }), 1, /no open PR/);
+    assertFails(
+      await run({ "pr list": { body: [] } }),
+      1,
+      /no open PR from staging into main\. Open the release PR first: gh pr create --base main --head staging --title "Release /,
+    );
   });
+
+  it("reads staging and the main ruleset for a release", async () => {
+    const { calls } = await run();
+    assert.ok(calls.some((c) => c.includes("--base main --head staging")));
+    assert.ok(calls.some((c) => c.includes("repos/o/r/branches/staging")));
+    assert.ok(calls.some((c) => c.includes("repos/o/r/rules/branches/main")));
+    assert.ok(calls.every((c) => !c.includes("branches/dev")));
+  });
+
+  it("stops at check 2 when staging has moved on", async () => {
+    const result = await run({
+      "o/r/branches/staging": { body: { commit: { sha: "def5678" } } },
+    });
+    assertFails(result, 2, /staging is at def5678, but the release PR/);
+  });
+
+  it("passes a promote from dev into staging", async () => {
+    const result = await run(PROMOTE, { SOURCE: "dev", TARGET: "staging" });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /Check 1 passed: the promote PR is /);
+    assert.match(result.stdout, /Check 3 passed: .* the staging ruleset /);
+    assert.ok(
+      result.calls.some((c) => c.includes("--base staging --head dev")),
+    );
+    assert.ok(
+      result.calls.some((c) => c.includes("repos/o/r/rules/branches/staging")),
+    );
+    assert.ok(result.calls.every((c) => !c.includes("branches/main")));
+    assert.match(result.output, new RegExp(`^sha=${HEAD}$`, "m"));
+  });
+
+  it("stops a promote without a promote PR", async () => {
+    const result = await run(
+      { ...PROMOTE, "pr list": { body: [] } },
+      { SOURCE: "dev", TARGET: "staging" },
+    );
+    assertFails(
+      result,
+      1,
+      /no open PR from dev into staging\. Open the promote PR first: gh pr create --base staging --head dev --title "Promote /,
+    );
+  });
+
+  for (const [SOURCE, TARGET] of [
+    ["dev", "main"],
+    ["main", "staging"],
+    ["staging", "dev"],
+    ["", "main"],
+  ]) {
+    it(`refuses ${SOURCE || "no branch"} into ${TARGET} before calling gh`, async () => {
+      const result = await run({}, { SOURCE, TARGET });
+      assert.notEqual(result.status, 0);
+      assert.deepEqual(result.calls, [""]);
+    });
+  }
 });
 
 describe("release-checks.sh check 4, CodeQL", { concurrency: true }, () => {
