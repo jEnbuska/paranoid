@@ -1,2 +1,7 @@
 packages:
   - packages/*
+
+overrides:
+  # GHSA-37g9-w4hg-h9qr (#148): engine.io-client 6.6.8, the latest, pins
+  # ws ~8.21.0. Its next release takes ^8.23.0; remove this then.
+  engine.io-client>ws: ^8.23.0
