@@ -1,6 +1,6 @@
 ---
 name: rebase-prs
-description: Rebase every open, ready PR into dev (or main) that has fallen behind its base, unless it conflicts, and comment once on each PR that conflicts. Use right after the user merges a PR, or when the user asks to update, rebase or catch up the open PRs.
+description: Rebase every open, ready PR into dev that has fallen behind it, unless it conflicts, and comment once on each PR that conflicts. Use right after the user merges a PR, or when the user asks to update, rebase or catch up the open PRs.
 ---
 
 # Rebase PRs that are behind
@@ -15,14 +15,14 @@ From the repository root, in the background, because it waits for GitHub after e
 node .claude/skills/rebase-prs/rebase-prs.mts
 ```
 
-- PRs into `dev` by default. After a release, add `main` for PRs into `main`.
+- PRs into `dev` only. `staging` and `main` only take the promote and release PRs, which are never rebased.
 - `--dry-run` only prints what it would do. Use it when the user asks what's behind, without asking for a rebase.
 
 It acts as the signed-in `gh` user, so the pushes start CI on the rebased PRs.
 
 ## What it does with each PR
 
-- **Draft, from a fork, or the release PR from `dev`:** skipped. A session is still pushing to a draft, and it rebases the draft itself before `gh pr ready`.
+- **Draft, from a fork, the promote PR from `dev` or the release PR from `staging`:** skipped. Rebasing the last two would rewrite `dev` or `staging`. A session is still pushing to a draft, and it rebases the draft itself before `gh pr ready`.
 - **Behind `dev` and rebases cleanly:** rebased with GraphQL `updatePullRequestBranch` and `updateMethod: REBASE`, never the REST `update-branch`, which merges. `expectedHeadOid` makes it lose to a push that lands at the same moment.
 - **Conflicts:** left unchanged, with one comment telling the author to rebase onto `origin/<base>`. A later run doesn't repeat the comment while it still conflicts, and edits it once the conflict is gone.
 - **Up to date:** left alone, whatever its checks say.

@@ -2,7 +2,9 @@
 
 The `start` job of every provider's scheduled cleanup, `cleanup-<provider>.yml`. Scheduled runs use the default branch, `dev`, and only `main` may use the `<provider>-cleanup` environment, so the scheduled run can't clean up itself. This action starts the same workflow on `main` instead, and that run cleans up.
 
-It first checks that the fork has a `<provider>-cleanup` environment and that `cleanup-<provider>.yml` is on `main`. Without either, nothing can have been deployed, since `deploy-<provider>.yml` reaches `main` with the cleanup, so it starts nothing and passes. Any other error reading them fails the run, so a cleanup that can't start shows. The cleanup job it starts checks the environment's settings with the [deploy preflight](../deploy-preflight/README.md).
+It first checks that the fork has a `<provider>-cleanup` environment and that `cleanup-<provider>.yml` is on `main`. Without either, nothing can have been deployed, since `deploy-<provider>.yml` reaches `main` with the cleanup, so it starts nothing and passes.
+
+Paranoid's own repository also deploys from `staging`, to try a deploy before it's released, and its `<provider>-cleanup` environments allow `staging` (CONTRIBUTING.md's [Testing deploys on staging](../../../CONTRIBUTING.md#testing-deploys-on-staging)). So when `cleanup-<provider>.yml` isn't on `main` yet, but `<provider>-cleanup`'s branch rules name `staging` and the workflow is on `staging`, it starts the workflow on `staging` instead. Once the workflow is on `main`, only `main`'s run starts: it deletes `staging`'s servers too, because they're on the same account and the cleanup finds servers by their labels, not by branch. A fork's `<provider>-cleanup` allows `main` only, so this never happens there. Any other error reading them fails the run, so a cleanup that can't start shows. The cleanup job it starts checks the environment's settings with the [deploy preflight](../deploy-preflight/README.md).
 
 It reads no `vars` or `secrets`, and needs neither. Its step runs [`deploy/ci/start-cleanup.sh`](../../../deploy/ci/start-cleanup.sh), where CI's shellcheck checks it.
 

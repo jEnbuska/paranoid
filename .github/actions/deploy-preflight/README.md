@@ -3,7 +3,7 @@
 Every deploy, stop and cleanup workflow runs this first. Before any cloud step, it checks:
 
 1. **Who started it** (unless `owner-only: "false"`): the actor and, on a re-run, whoever re-ran it, must have admin permission on the repository. This is read from GitHub's API, so a fork owned by an organisation works too.
-2. **The environments:** each one in the provider's `requirements.json` exists, can be used from the `main` branch only, and has required reviewers (`"reviewers": "required"`) or none (`"none"`).
+2. **The environments:** each one in the provider's `requirements.json` exists, can be used from the `main` branch only (in Paranoid's own repository, `jEnbuska/paranoid`, from `main` and `staging`, to try a deploy before it's released: see CONTRIBUTING.md's [Testing deploys on staging](../../../CONTRIBUTING.md#testing-deploys-on-staging)), and has required reviewers (`"reviewers": "required"`) or none (`"none"`).
 3. **The job's variables and secrets:** the repository variables the job's environment reads, and, inside that environment's job, the environment's own variables and secrets. Each required one must be set, and each one that's set must match its pattern and range.
 4. **The shared variables** in `deploy/requirements.json`: optional, but each one that's set must be in its range.
 

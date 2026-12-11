@@ -36,7 +36,7 @@ Out of scope:
 
 Paranoid is a personal open-source project. There is no bug bounty and no guaranteed response time, but every report is taken seriously.
 
-The fix is made privately, in the advisory's temporary private fork, and released like any other change, through `dev` into `main`. The advisory is published once the fix is out.
+The fix is made privately, in the advisory's temporary private fork, and released like any other change, through `dev` and `staging` into `main`. The advisory is published once the fix is out.
 
 ## Supported versions
 
@@ -44,7 +44,7 @@ Only the latest `main` is supported. Fixes aren't backported to older commits.
 
 ## How the repository is checked
 
-- **Dependencies: `pnpm audit`.** CI audits a PR into `dev` that changes the dependencies, and the whole tree on every PR into `main` and push to it, so a finding of high severity or worse blocks the release. [`audit.yml`](.github/workflows/audit.yml) also audits the whole tree weekly. The details are in the README's ["Continuous integration"](README.md#continuous-integration).
+- **Dependencies: `pnpm audit`.** CI audits a PR into `dev` that changes the dependencies, and the whole tree on every PR into `staging` or `main` and push to either, so a finding of high severity or worse blocks the promote or the release. [`audit.yml`](.github/workflows/audit.yml) also audits the whole tree weekly. The details are in the README's ["Continuous integration"](README.md#continuous-integration).
 - **Actions: Dependabot.** Every action is pinned to a commit SHA, and Dependabot keeps them current. It doesn't check the npm dependencies. CONTRIBUTING.md's ["Dependabot"](CONTRIBUTING.md#dependabot) says what it does and doesn't do here.
 - **Code: CodeQL.** GitHub's CodeQL code scanning is required: an alert blocks the merge. The README's ["Continuous integration"](README.md#continuous-integration) says what it analyses and when.
 - **Secrets: secret scanning and gitleaks.** GitHub's secret scanning is on, with push protection. CI also runs [gitleaks](https://github.com/gitleaks/gitleaks) over the commits of every PR and push, with the token rules in [`.gitleaks.toml`](.gitleaks.toml) for providers GitHub doesn't know. See the README's ["Continuous integration"](README.md#continuous-integration).
