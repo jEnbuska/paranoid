@@ -1,4 +1,4 @@
-# CI, workflows and actions
+# CI, workflows, actions and repository settings
 
 Rules for `.github/`, on top of the root [CLAUDE.md](../CLAUDE.md), which has what a session does about a CI failure, an audit finding or a CodeQL alert on its PR. The deploy workflows (`*-<provider>.yml`) and `actions/deploy-preflight` also follow [`deploy/CLAUDE.md`](../deploy/CLAUDE.md): read it before changing them.
 
@@ -11,13 +11,27 @@ Rules for `.github/`, on top of the root [CLAUDE.md](../CLAUDE.md), which has wh
   - The full audit is required before merging into `main`: every PR into `main` and every push to it runs `pnpm audit --audit-level=high` over the whole tree in that same step, whatever files changed, and a finding fails the required checks job and blocks the release.
   - `audit.yml` audits the whole tree weekly, and from `workflow_dispatch`, because a new advisory can appear for a dependency nobody touched. A finding opens one issue labeled `bug` and `todo`, or updates the open one, and never fails a PR.
   - Dependabot (`.github/dependabot.yml`) only keeps the actions current, in the workflows and in the composite actions under `.github/actions`, and doesn't check npm dependencies: `pnpm audit` is the real dependency check. CONTRIBUTING.md's "Dependabot" is the one place for what it does and doesn't do, and why. Keep every action pinned to a SHA with its `# vX.Y.Z` comment, which is what Dependabot updates.
-  - CodeQL code scanning runs as GitHub's default setup, turned on in the repository's settings, so there is no workflow file for it. It analyses the TypeScript and JavaScript and the GitHub Actions workflows (such as `${{ }}` inside `run:`, or too-broad `permissions`) on every PR into `dev` and `main`, every push to them, and weekly. It skips dot-folders such as `.claude`. Its results are the `CodeQL` check, and its alerts are under the repository's Security tab. It's required: the `dev` and `main` rulesets' "Require code scanning results" rule, with CodeQL, blocks a PR's merge on an alert.
+  - CodeQL code scanning runs as GitHub's default setup, turned on in the repository's settings, so there is no workflow file for it. It analyses the TypeScript and JavaScript and the GitHub Actions workflows (such as `${{ }}` inside `run:`, or too-broad `permissions`) on every PR into `dev` and `main`, every push to them, and weekly. It skips dot-folders such as `.claude`. Its results are the `CodeQL` check, and its alerts are under the repository's Security tab. It's required, differently on each branch. On `dev`, its check runs are required checks: the `Analyze (javascript-typescript)` and `Analyze (actions)` jobs, and `CodeQL`, which fails on new alerts. `dev` doesn't use the code scanning rule, which keeps auto-merge from firing (jEnbuska/yielded#250). `main`'s ruleset has the "Require code scanning results" rule instead, with CodeQL, which blocks a merge on an alert of High or above, or an error, and `scripts/release-checks.sh` checks the same thresholds before the release pushes.
   - The end-to-end tests run for changes under `packages/` (except docs) and to the root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` and `.nvmrc`. Every other change runs only the checks.
   - A change to `ci.yml` runs everything.
   - The end-to-end job runs in Playwright's container image (`mcr.microsoft.com/playwright`), which has the browsers and their system packages, so nothing in CI runs `apt`, which hangs when Ubuntu's mirror is unreachable. The image is pinned by digest, with its tag in a comment. It must be the same version as `@playwright/test` in `pnpm-lock.yaml`, and the job's "Check the image's browsers" step fails if it isn't, so updating Playwright means updating the image in the same PR.
   - Skip a matrix job's steps, never the job: a skipped matrix job reports one check under its unexpanded name, `End-to-end tests (${{ matrix.browser }})`, so the required `End-to-end tests (chromium)`, `(firefox)` and `(webkit)` would wait forever. A non-matrix job can skip with `if:`, which counts as passing.
-- A new CI job has to be added as a required check in the `main` and `dev` rulesets.
+- A new CI job has to be added as a required check in the `main` and `dev` rulesets, with the user's OK.
 
 ## Workflows
 
 - Workflows declare top-level `permissions: contents: read` and grant write scopes only on the job that needs them. Pass PR data (body, title, branch names) to scripts through `env:`, never as `${{ }}` inside `run:`. Pin actions to a commit SHA with the version in a comment.
+- `pr-rules.yml` uses `pull_request_target`, so its code comes from `dev` and a PR can't change the check that judges it. It must never check out or run the PR's code.
+- `pr-rules.yml` requires a PR that closes an open issue labeled `bug` to have a "Reproduction" section (a Markdown heading) with a link to a commit and a link to an Actions run in this repository: the bug's tests-only commit and its failing CI run, or for an audit finding the audited commit and the audit's run (the root's "Branches, commits and PRs"). It can't tell whether the run failed, so it checks only that both links are there. A draft passes without them, with a notice, since the run fails only after the PR opens; the check reruns on `ready_for_review` and `converted_to_draft`, so a PR fails it once it's marked ready without them.
+
+## Repository settings
+
+These are set in GitHub, not in files. They're listed here so a change to the workflows can be checked against them, and CONTRIBUTING.md's "Where the rules are enforced" explains them. Sessions change them only when the user asks.
+
+- Default branch `dev`. Merge methods "Squash and merge", with the PR's title and description as the commit message, and "Rebase and merge"; "Create a merge commit" is off. Merged branches are deleted.
+- Rulesets `dev` and `main`, with no bypass: no deletion, no force-push, linear history, changes only through PRs, and the required checks `Lint, format, typecheck, test & build`, `End-to-end tests (chromium)`, `(firefox)`, `(webkit)` and `PR rules`.
+  - `dev` allows only "Squash and merge", and `main` only "Rebase and merge", which the release never presses: it fast-forwards `main` (CONTRIBUTING.md's "Releases").
+  - `dev` also requires CodeQL's `Analyze (javascript-typescript)`, `Analyze (actions)` and `CodeQL` checks. It doesn't require a PR to be up to date, so a PR into `dev` that's only behind can merge. It dismisses stale reviews when new commits are pushed.
+  - `main` has the code scanning rule (CodeQL: errors, and alerts of High or higher) instead of those checks, and requires a PR to be up to date with it before merging.
+- Secret scanning with push protection, Dependabot alerts, private vulnerability reporting and CodeQL default setup are on.
+- An Actions policy allows `pull_request_target` for `pr-rules.yml`, which GitHub otherwise blocks on public repositories (from 2026-12-02), so `PR rules` would fail at startup on every PR.
