@@ -33,33 +33,16 @@ jobs:
       contents: read
 
     steps:
-      # Without a gcp-cleanup environment or a cleanup-gcp.yml on main,
-      # nothing can have been deployed. deploy-gcp.yml and cleanup-gcp.yml reach main
-      # together.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Start the cleanup on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          missing() {
-            local error
-            if error=$(gh api "$1" --silent 2>&1); then
-              return 1
-            fi
-            if [[ $error == *"HTTP 404"* ]]; then
-              return 0
-            fi
-            echo "::error::$error"
-            exit 1
-          }
-          if missing "repos/$REPO/environments/gcp-cleanup"; then
-            echo "There's no gcp-cleanup environment, so there's nothing to clean up."
-          elif missing "repos/$REPO/contents/.github/workflows/cleanup-gcp.yml?ref=main"; then
-            echo "cleanup-gcp.yml isn't on main yet, and neither is deploy-gcp.yml, so there's nothing to clean up."
-          else
-            gh workflow run cleanup-gcp.yml --repo "$REPO" --ref main
-            echo "Started the cleanup on main."
-          fi
+        uses: ./.github/actions/start-cleanup-on-main
+        with:
+          provider: gcp
+          workflow: cleanup-gcp.yml
 
   cleanup:
     name: Delete finished servers
