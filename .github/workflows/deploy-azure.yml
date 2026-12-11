@@ -107,6 +107,7 @@ jobs:
           VM_SIZE: ${{ vars.AZURE_VM_SIZE || 'Standard_B2ats_v2' }}
           IMAGE: ${{ vars.AZURE_IMAGE || 'Debian:debian-13:13-gen2:latest' }}
           MAX_DEPLOY_COST_USD: ${{ vars.MAX_DEPLOY_COST_USD || '1' }}
+          RUN_ID: ${{ github.run_id }}
         run: bash deploy/azure/settings.sh
 
       - name: Set up Node.js
@@ -151,7 +152,6 @@ jobs:
         env:
           REPOSITORY: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
         run: bash deploy/azure/create-server.sh
 
       # The server installs and builds the app first, which takes a few
@@ -165,17 +165,11 @@ jobs:
         env:
           URL: ${{ steps.create.outputs.url }}
           EXPIRES: ${{ steps.create.outputs.expires }}
-        run: |
-          shutdown=$(date -u -d "@$EXPIRES" '+%Y-%m-%d %H:%M UTC')
-          {
-            echo "## Paranoid is running"
-            echo
-            echo "**<$URL>**"
-            echo
-            echo "- It shuts down once $MAX_INVITES invites are finished, or at $shutdown at the latest. Chats that have started keep working after that."
-            echo "- It's a $VM_SIZE VM in $REGION. The backstop deletes it within a few minutes of shutting down, Clean up Azure within the hour, and Stop Azure right away."
-            echo "- The most it can cost is \$$WORST_CASE_USD."
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          bash deploy/ci/write-summary.sh --url "$URL" --expires "$EXPIRES"
+          --invites "$MAX_INVITES" --size "$VM_SIZE" --region "$REGION"
+          --cost "$WORST_CASE_USD"
+          --deleted-by "The backstop deletes it within a few minutes of shutting down, Clean up Azure within the hour, and Stop Azure right away."
 
       # Also when the run is cancelled, for example by stop-azure.yml
       - name: Delete the server after a failed deploy

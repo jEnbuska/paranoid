@@ -3,8 +3,8 @@
 # starts the backstop for it, and writes its name, host, URL and expiry time
 # to GITHUB_OUTPUT.
 #
-# Reads REPOSITORY and COMMIT (what the server fetches), RUN_ID, and the
-# settings settings.sh checked. The az CLI is signed in as the deploying
+# Reads REPOSITORY and COMMIT (what the server fetches), and RUN_ID and the
+# other settings from GITHUB_ENV, as settings.sh checked them. The az CLI is signed in as the deploying
 # identity, through OIDC. No credential reaches the server: there's none in
 # its custom data, its tags or any file, and it never calls Azure's API.
 set -euo pipefail
@@ -24,7 +24,6 @@ fail() {
 
 [[ $REPOSITORY =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Unexpected repository name: $REPOSITORY"
 [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || fail "Unexpected commit: $COMMIT"
-[[ $RUN_ID =~ ^[0-9]+$ ]] || fail "Unexpected run ID: $RUN_ID"
 
 # Every part of the server carries these, so the cleanup and the backstop
 # find it, and know when it expires. The times are Unix seconds.

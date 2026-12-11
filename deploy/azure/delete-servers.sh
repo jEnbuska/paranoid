@@ -23,22 +23,16 @@
 # resource is already gone, or going, counts as done.
 set -euo pipefail
 
-mode=${1:-}
-run=
-case "$mode" in
-  all | finished) ;;
-  run)
-    [[ ${2:-} =~ ^[0-9]+$ ]] || {
-      echo "Usage: $0 run <run-id>" >&2
-      exit 2
-    }
-    run=$2
-    ;;
-  *)
-    echo "Usage: $0 all | finished | run <run-id>" >&2
-    exit 2
-    ;;
-esac
+here=$(dirname "$0")
+# shellcheck source=deploy/ci/delete-mode.sh
+. "$here/../ci/delete-mode.sh"
+# For its fail, which escapes a value in the message
+# shellcheck source=deploy/ci/shared-settings.sh
+. "$here/../ci/shared-settings.sh"
+delete_mode '[0-9]+' "$@"
+# Stop and cleanup pass it straight from the variable, so it's checked here
+[[ $RESOURCE_GROUP =~ ^[A-Za-z0-9_()-]{1,90}$ ]] ||
+  fail "AZURE_RESOURCE_GROUP must be the resource group bootstrap.sh made, such as paranoid, not '$RESOURCE_GROUP'."
 rg=$RESOURCE_GROUP
 now=$(date +%s)
 
@@ -119,7 +113,8 @@ for type in Microsoft.Network/networkInterfaces Microsoft.Network/publicIPAddres
     [ -z "$run" ] || [ "$part_run" = "$run" ] || continue
     [ "$mode" != finished ] || expired "$expires" || continue
     vm=${name%-*}
-    if [[ " ${kept[*]} " == *" $vm "* ]]; then
+    # :- keeps an empty list safe under set -u in older bash too
+    if [[ " ${kept[*]:-} " == *" $vm "* ]]; then
       continue
     fi
     echo "Deleting $name"
