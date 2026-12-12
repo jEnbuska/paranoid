@@ -4,8 +4,10 @@ node_modules
 !.vscode/extensions.json
 .DS_Store
 .claude/*
-# Project skills are shared; worktrees and local settings aren't
+# Project skills and settings are shared; worktrees and local settings
+# (settings.local.json) aren't
 !.claude/skills/
+!.claude/settings.json
 
 # Local environment overrides
 .env.local
