@@ -1,21 +1,22 @@
 # Contributing
 
-Paranoid has two long-lived branches:
+Paranoid has three long-lived branches, and changes move through them in one direction, `dev` → `staging` → `main`:
 
 - **`dev`** is the default branch. All work lands here.
-- **`main`** holds what has been released. It only ever receives `dev`.
+- **`staging`** is the next release, where this repository's deploys are tried for real before they're released. It only ever receives `dev`.
+- **`main`** holds what has been released. It only ever receives `staging`, so it only gets deploys that have worked.
 
 ## The rules
 
-|                                | Into `dev`                                                                                                                                                                                                                                         | Into `main`                                                       |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Allowed source                 | A PR that links an open issue (for a bug, with its [reproduction](#fixing-a-bug) linked), a `hotfix/*` branch in this repository, or a [Dependabot](#dependabot) update                                                                            | `dev` of this repository                                          |
-| Direct pushes                  | Refused, for everyone                                                                                                                                                                                                                              | Refused, unless they fast-forward to the commit of a passing PR   |
-| Force-pushes and deletion      | Refused, for everyone                                                                                                                                                                                                                              | Refused, for everyone                                             |
-| Must be up to date with target | No: a PR that's only behind `dev` can merge                                                                                                                                                                                                        | Yes                                                               |
-| Checks that must pass          | `Lint, format, typecheck, test & build`, `End-to-end tests (chromium)`, `(firefox)` and `(webkit)`, `PR rules`, and [CodeQL](README.md#continuous-integration)'s `Analyze (actions)` and `Analyze (javascript-typescript)` jobs and `CodeQL` check | The same, with CodeQL's code scanning rule in place of its checks |
-| How it lands                   | Squash and merge, titled with the PR's title                                                                                                                                                                                                       | Fast-forward                                                      |
-| Who merges                     | The maintainer                                                                                                                                                                                                                                     | The maintainer                                                    |
+|                                | Into `dev`                                                                                                                                                                                                                                         | Into `staging`                                                                                   | Into `main`                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Allowed source                 | A PR that links an open issue (for a bug, with its [reproduction](#fixing-a-bug) linked), a `hotfix/*` branch in this repository, or a [Dependabot](#dependabot) update                                                                            | `dev` of this repository                                                                         | `staging` of this repository                                    |
+| Direct pushes                  | Refused, for everyone                                                                                                                                                                                                                              | Refused, unless they fast-forward to the commit of a passing PR                                  | Refused, unless they fast-forward to the commit of a passing PR |
+| Force-pushes and deletion      | Refused, for everyone                                                                                                                                                                                                                              | Refused, for everyone                                                                            | Refused, for everyone                                           |
+| Must be up to date with target | No: a PR that's only behind `dev` can merge                                                                                                                                                                                                        | Yes                                                                                              | Yes                                                             |
+| Checks that must pass          | `Lint, format, typecheck, test & build`, `End-to-end tests (chromium)`, `(firefox)` and `(webkit)`, `PR rules`, and [CodeQL](README.md#continuous-integration)'s `Analyze (actions)` and `Analyze (javascript-typescript)` jobs and `CodeQL` check | The same, with CodeQL's code scanning rule in place of its checks, and the full dependency audit | The same as into `staging`                                      |
+| How it lands                   | Squash and merge, titled with the PR's title                                                                                                                                                                                                       | Fast-forward, with [Promote to staging](#promoting-dev-to-staging)                               | Fast-forward, with [Release](#releasing-staging-to-main)        |
+| Who merges                     | The maintainer                                                                                                                                                                                                                                     | The maintainer                                                                                   | The maintainer                                                  |
 
 CI skips the work a PR's changes can't affect, and a skipped check counts as passing. This is intended. Which checks run for which changed files is in the README's ["Continuous integration"](README.md#continuous-integration), and the filter itself is the "Decide which jobs run" step in [`ci.yml`](.github/workflows/ci.yml).
 
@@ -51,7 +52,7 @@ The details are in [`CLAUDE.md`](CLAUDE.md)'s "Branches, commits and PRs".
 
 ## When a PR can merge
 
-A PR into `dev` merges once every required check has passed on its current head commit and it doesn't conflict with `dev`. It doesn't have to be up to date: one that's only behind `dev` merges as it is. The release PR into `main` must also be up to date with `main`. This holds for the maintainer too: the rulesets have no bypass.
+A PR into `dev` merges once every required check has passed on its current head commit and it doesn't conflict with `dev`. It doesn't have to be up to date: one that's only behind `dev` merges as it is. The promote PR into `staging` and the release PR into `main` must also be up to date with their base. This holds for the maintainer too: the rulesets have no bypass.
 
 The trade-off: two PRs that are each green can break `dev` when combined. CI runs on every push to `dev`, so that shows within minutes of the merge, and a hotfix PR fixes it.
 
@@ -102,7 +103,7 @@ The fix is made in the advisory's temporary private fork, not in a public branch
 
 ## Hotfixes
 
-A hotfix is a `hotfix/*` branch into `dev` that doesn't need an issue. It's released like everything else, through `dev`. Only branches in this repository count, because a fork can name a branch anything, so a fix from a fork links an issue.
+A hotfix is a `hotfix/*` branch into `dev` that doesn't need an issue. It's released like everything else, through `dev` and `staging`. Only branches in this repository count, because a fork can name a branch anything, so a fix from a fork links an issue.
 
 ## Dependabot
 
@@ -121,60 +122,118 @@ What Dependabot doesn't do here:
 
 ## Releases
 
-1. Open a PR from `dev` into `main`, titled `Release <date>`:
+Every release goes through `staging` first, so this repository's deploys can be tried for real before `main` gets them. Two owner-only buttons move the branches, and both check and push the same way, in [`fast-forward.yml`](.github/workflows/fast-forward.yml):
+
+|                                 | Promote to staging                             | Release                                        |
+| ------------------------------- | ---------------------------------------------- | ---------------------------------------------- |
+| Moves                           | `staging` to `dev`'s commit                    | `main` to `staging`'s commit                   |
+| Workflow                        | [`promote.yml`](.github/workflows/promote.yml) | [`release.yml`](.github/workflows/release.yml) |
+| Its PR                          | `dev` into `staging`, titled `Promote <date>`  | `staging` into `main`, titled `Release <date>` |
+| Run it with "Use workflow from" | `dev`                                          | `staging`                                      |
+| Environment                     | `promote`, which only `dev` may use            | `release`, which only `staging` may use        |
+
+### Promoting `dev` to `staging`
+
+1. Open the promote PR from `dev` into `staging`:
 
    ```bash
-   gh pr create --base main --head dev --title "Release $(date -u +%F)"
+   gh pr create --base staging --head dev --title "Promote $(date -u +%F)"
    ```
 
-2. When every check has passed, release with the Release button: **Actions → Release → Run workflow**, with `dev` under "Use workflow from", then approve the `release` environment when the run asks for it.
+2. When every check has passed, promote with **Actions → Promote to staging → Run workflow**, with `dev` under "Use workflow from", then approve the `promote` environment when the run asks for it.
+3. Try the deploys on `staging`: see [Testing deploys on staging](#testing-deploys-on-staging). A fix found there lands in `dev` like any other, and is promoted again.
 
-The Release workflow ([`release.yml`](.github/workflows/release.yml)) only runs for the repository owner. Anyone else's run fails at its first step. Before it pushes anything, it checks ([`scripts/release-checks.sh`](scripts/release-checks.sh)) that:
+### Releasing `staging` to `main`
 
-1. there's an open release PR from `dev` into `main`, and it isn't a draft;
-2. its head is `dev`'s current commit, so nothing landed on `dev` after the checks ran;
-3. every check the `main` ruleset requires has passed on that commit, in the release PR's own runs, including the full dependency audit;
-4. the release PR's `CodeQL` check has passed on that commit, CodeQL analysed it, and it has no open code scanning alert at High or above, or error. These are the thresholds of the `main` ruleset's "Require code scanning results" rule, which GitHub's docs say blocks merging a PR but not a push, so the workflow checks them itself. A `CodeQL` check that shows as skipped, as it briefly does while the analyses run, doesn't count;
-5. `main` is an ancestor of that commit, so the push is a fast-forward.
+1. Open the release PR from `staging` into `main`:
 
-If a check fails, it stops and says which one. Otherwise it pushes that exact commit, `git push origin <sha>:refs/heads/main`, never a branch name and never with `--force`, and GitHub marks the release PR as merged. A push made with the workflow's own token doesn't start workflows, so the workflow then starts CI on `main` itself. The run's summary links the released commit, the release PR and that CI run.
+   ```bash
+   gh pr create --base main --head staging --title "Release $(date -u +%F)"
+   ```
+
+2. When every check has passed, release with **Actions → Release → Run workflow**, with `staging` under "Use workflow from", then approve the `release` environment when the run asks for it.
+
+### What both check
+
+Both workflows only run for the repository owner. Anyone else's run fails at its first step. Before either pushes anything, it checks ([`scripts/release-checks.sh`](scripts/release-checks.sh)) that:
+
+1. there's an open PR from the source into the target (the promote or release PR), and it isn't a draft;
+2. its head is the source branch's current commit, so nothing landed there after the checks ran;
+3. every check the target's ruleset requires has passed on that commit, in the PR's own runs, including the full dependency audit, which CI runs on every PR into `staging` or `main`;
+4. the PR's `CodeQL` check has passed on that commit, CodeQL analysed it, and it has no open code scanning alert at High or above, or error. These are the thresholds of the rulesets' "Require code scanning results" rule, which GitHub's docs say blocks merging a PR but not a push, so the workflow checks them itself. A `CodeQL` check that shows as skipped, as it briefly does while the analyses run, doesn't count;
+5. the target is an ancestor of that commit, so the push is a fast-forward.
+
+If a check fails, it stops and says which one. Otherwise it pushes that exact commit, `git push origin <sha>:refs/heads/<target>`, never a branch name and never with `--force`, and GitHub marks the PR as merged. A push made with the workflow's own token doesn't start workflows, so the workflow then starts CI on the target itself. The run's summary links the pushed commit, the PR and that CI run.
 
 Tick `dry_run` to run every check and print the push without pushing. A dry run doesn't need the environment's approval.
 
-The `release` environment is the second lock: only `dev` and `main` may use it, and the owner is its required reviewer. Set it up once under **Settings → Environments** before the first release, as the PR that added the workflow describes ([#112](https://github.com/jEnbuska/paranoid/pull/112)). A run creates a missing environment without any protection.
+Each environment is the second lock: only the source branch may use it, and the owner is its required reviewer. A run creates a missing environment without any protection, so set both up under **Settings → Environments** before the first run:
 
-### Releasing by hand
+| Environment | Deployment branches and tags                 | Required reviewers |
+| ----------- | -------------------------------------------- | ------------------ |
+| `promote`   | Selected branches and tags: branch `dev`     | You                |
+| `release`   | Selected branches and tags: branch `staging` | You                |
 
-If the workflow can't push, the same fast-forward works from a clone:
+### Why promoting uses a PR too
+
+`staging`'s ruleset is `main`'s, so a push to it is accepted only when it fast-forwards to the commit of a PR whose checks passed. The PR is also where the full dependency audit and CodeQL run on that commit: a push to `dev` skips the full audit and gets no `CodeQL` check. So the promote PR gives `staging` the same checks as a release, with the same script.
+
+### Pushing by hand
+
+If a workflow can't push, the same fast-forward works from a clone:
 
 ```bash
 git fetch origin
 ```
 
 ```bash
-git push origin origin/dev:refs/heads/main
+git push origin origin/dev:refs/heads/staging
 ```
 
-GitHub accepts this push only because a PR with passing checks has that exact commit, and it marks the PR as merged. A push from your own login starts CI on `main` by itself.
+```bash
+git push origin origin/staging:refs/heads/main
+```
 
-### Never press the merge button on a release PR
+GitHub accepts each push only because a PR with passing checks has that exact commit, and it marks the PR as merged. A push from your own login starts CI on the branch by itself.
 
-"Rebase and merge", the only method `main` allows, always creates new commit hashes, so `main` would have commits that `dev` doesn't, and the next release PR would be behind `main`. It couldn't be updated either, because that would mean pushing to `dev`. With a fast-forward, `main` and `dev` are the same commit.
+### Never press the merge button on a promote or release PR
 
-If it does get pressed, the maintainer turns off the `main` ruleset, force-pushes `dev` to `main` and turns the ruleset back on.
+"Rebase and merge", the only method `staging` and `main` allow, always creates new commit hashes, so `staging` or `main` would have commits that its source doesn't, and the next PR would be behind. It couldn't be updated either, because that would mean pushing to `dev` or `staging`. With a fast-forward, the branches share their commits.
+
+If it does get pressed, the maintainer turns off that branch's ruleset, force-pushes the source branch to it and turns the ruleset back on.
+
+## Testing deploys on staging
+
+In this repository, each provider's environment, `<provider>`, allows `main` and `staging`. Forks keep `main` only, as each guide in [`docs/deploy`](docs/deploy/README.md) says: `staging` is for trying this repository's deploys before they're released.
+
+To deploy from `staging`, pick it under "Use workflow from": **Actions → Deploy to <Provider> → Run workflow**, with `staging`. Or from a clone:
+
+```bash
+gh workflow run deploy-<provider>.yml --ref staging
+```
+
+GitHub [shows **Run workflow** only for workflows on the default branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow), `dev`, and `dev` is what was promoted, so every workflow on `staging` is there too. The run uses `staging`'s copy of the workflow, the one [`--ref`](https://cli.github.com/manual/gh_workflow_run) names, and the environment's [deployment branch rule is matched against the run's ref](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags). Each deploy still waits for your approval of `<provider>`.
+
+Each provider has one server at one reserved address, so a deploy from `staging` [replaces that server](docs/deploy/README.md#replacing-the-server) with one running `staging`'s commit, at the same URL. It keeps running that commit until the next deploy, from either branch. Once the release reaches `main`, deploy from `main` again. Stop works the same way from either branch.
+
+Set up each provider's environment as its guide says, with `staging` added to it:
+
+| Environment  | Deployment branches and tags                              | Required reviewers |
+| ------------ | --------------------------------------------------------- | ------------------ |
+| `<provider>` | Selected branches and tags: branches `main` and `staging` | You                |
 
 ## Where the rules are enforced
 
-| Rule                                     | Defined in                                                                                                  | Enforced by                                                         |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| PRs only, no force-push or deletion      | The `main` and `dev` rulesets, under repository settings                                                    | GitHub, with no bypass for admins                                   |
-| Sessions force-push only their PR        | [`.claude/settings.json`](.claude/settings.json) and [`guard-force-push.mts`](scripts/guard-force-push.mts) | Claude Code, which runs the hook before every `git` command         |
-| Checks pass; `main` PRs up to date       | The same rulesets, as required checks; `main` has CodeQL's code scanning rule instead of its checks         | GitHub, with no bypass for admins                                   |
-| Squash into `dev`, rebase `main`         | Repository merge settings and the same rulesets                                                             | GitHub                                                              |
-| Allowed source, open issue, no empty PRs | [`pr-rules.yml`](.github/workflows/pr-rules.yml)                                                            | GitHub, as the required `PR rules` check                            |
-| A ready bug fix links its reproduction   | [`pr-rules.yml`](.github/workflows/pr-rules.yml)                                                            | GitHub, as the same check, which can't tell whether the run failed  |
-| Only the maintainer merges               | The repository's collaborators: the maintainer is the only one                                              | GitHub, as anyone else has no write access                          |
-| Only the owner releases                  | [`release.yml`](.github/workflows/release.yml) and the `release` environment                                | The workflow's owner check, and the environment's required reviewer |
+| Rule                                             | Defined in                                                                                                                                                                                                        | Enforced by                                                         |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| PRs only, no force-push or deletion              | The `main`, `staging` and `dev` rulesets, under repository settings                                                                                                                                               | GitHub, with no bypass for admins                                   |
+| Sessions force-push only their PR                | [`.claude/settings.json`](.claude/settings.json) and [`guard-force-push.mts`](scripts/guard-force-push.mts)                                                                                                       | Claude Code, which runs the hook before every `git` command         |
+| Checks pass; `staging` and `main` PRs up to date | The same rulesets, as required checks; `staging` and `main` have CodeQL's code scanning rule instead of its checks                                                                                                | GitHub, with no bypass for admins                                   |
+| Squash into `dev`, rebase `staging` and `main`   | Repository merge settings and the same rulesets                                                                                                                                                                   | GitHub                                                              |
+| Allowed source, open issue, no empty PRs         | [`pr-rules.yml`](.github/workflows/pr-rules.yml)                                                                                                                                                                  | GitHub, as the required `PR rules` check                            |
+| A ready bug fix links its reproduction           | [`pr-rules.yml`](.github/workflows/pr-rules.yml)                                                                                                                                                                  | GitHub, as the same check, which can't tell whether the run failed  |
+| Only the maintainer merges                       | The repository's collaborators: the maintainer is the only one                                                                                                                                                    | GitHub, as anyone else has no write access                          |
+| Only the owner promotes and releases             | [`promote.yml`](.github/workflows/promote.yml) and [`release.yml`](.github/workflows/release.yml), through [`fast-forward.yml`](.github/workflows/fast-forward.yml), and the `promote` and `release` environments | The workflow's owner check, and the environment's required reviewer |
 
 `PR rules` uses `pull_request_target`, so its code comes from the default branch and a PR can't change the check that judges it. It reads the PR's details and never runs the PR's code.
 

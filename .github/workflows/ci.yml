@@ -3,9 +3,10 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, dev]
-  # The Release workflow (release.yml) starts CI on main this way, because its
-  # push, made with GITHUB_TOKEN, doesn't start workflows. It runs like a push.
+    branches: [main, staging, dev]
+  # The Release and Promote to staging workflows (fast-forward.yml) start CI
+  # on main and staging this way, because their push, made with GITHUB_TOKEN,
+  # doesn't start workflows. It runs like a push.
   workflow_dispatch:
 
 permissions:
@@ -117,7 +118,7 @@ jobs:
       # default rules and the providers' token rules in .gitleaks.toml. A PR
       # checks out its merge commit: HEAD^1 is the base and HEAD^2 the PR's
       # head. A push scans from the commit before it, or everything for a new
-      # branch or a manual run (the Release workflow's CI on main). `--redact` keeps a found secret out of the public log.
+      # branch or a manual run (CI that Release or Promote starts). `--redact` keeps a found secret out of the public log.
       - name: Scan the new commits for secrets
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -197,9 +198,10 @@ jobs:
       # worse with `pnpm audit`. GitHub's dependency review can't read pnpm
       # 12's lockfile, which is two YAML documents. It runs last, and even
       # after an earlier step fails, so neither hides the other's result.
-      # - A PR into main, or a push to main, audits the whole tree, whatever
-      #   files changed: this job is required in the main ruleset, so a
-      #   finding blocks the release. Fix it in dev first, in its own PR.
+      # - A PR into main or staging, or a push to either, audits the whole
+      #   tree, whatever files changed: this job is required in the main and
+      #   staging rulesets, so a finding blocks the release or the promote.
+      #   Fix it in dev first, in its own PR.
       # - A PR into dev that changes a package.json or the lockfile fails
       #   only on what it adds, compared with its base (HEAD^1), so an
       #   advisory for a dependency it didn't touch doesn't fail it: the
@@ -210,10 +212,12 @@ jobs:
         if: >-
           !cancelled()
           && (github.base_ref == 'main'
+            || github.base_ref == 'staging'
             || github.ref == 'refs/heads/main'
+            || github.ref == 'refs/heads/staging'
             || (github.event_name == 'pull_request' && needs.changes.outputs.deps != 'false'))
         env:
-          WHOLE_TREE: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
+          WHOLE_TREE: ${{ github.base_ref == 'main' || github.base_ref == 'staging' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging' }}
         run: |
           pnpm audit --audit-level=high --json > "$RUNNER_TEMP/audit.json" || true
           base=()

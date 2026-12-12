@@ -1,0 +1,281 @@
+# The shared part of the two owner-only buttons that move a long-lived branch
+# forward, so both check and push the same way:
+#
+# - Promote to staging (promote.yml): dev into staging, from dev, in the
+#   `promote` environment.
+# - Release (release.yml): staging into main, from staging, in the `release`
+#   environment.
+#
+# Each fast-forwards its target to its source, like the manual `git push
+# origin origin/<source>:refs/heads/<target>` in CONTRIBUTING.md's
+# "Releases", but only after scripts/release-checks.sh has confirmed that the
+# PR from the source into the target is green, CodeQL and the full dependency
+# audit included.
+#
+# Only the repository owner can run either, enforced twice: every job fails
+# unless the owner started the run, and the job that pushes uses the
+# environment, which only the source branch may use and whose required
+# reviewer is the owner.
+#
+# It runs from the source branch, the commit being pushed, so the code that
+# runs is the code the PR's checks passed on. The `check` job reads only; the
+# `push` job, the only one that can write, runs only when `dry_run` is off,
+# checks everything again (approval can come much later) and pushes the exact
+# commit it checked.
+#
+# A reusable workflow runs with the caller's github context (ref, sha, actor)
+# and the caller's job permissions as its ceiling, so each job below still
+# asks only for what it needs.
+name: Fast-forward
+
+on:
+  workflow_call:
+    inputs:
+      source:
+        description: The branch to push, dev or staging
+        type: string
+        required: true
+      target:
+        description: The branch to fast-forward, staging or main
+        type: string
+        required: true
+      environment:
+        description: The environment of the job that pushes, promote or release
+        type: string
+        required: true
+      dry_run:
+        description: Run every check and print the push, but don't push
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      # The PR's CodeQL analyses and alerts
+      security-events: read
+    outputs:
+      sha: ${{ steps.checks.outputs.sha }}
+      pr: ${{ steps.checks.outputs.pr }}
+      pr_url: ${{ steps.checks.outputs.pr_url }}
+      commits: ${{ steps.checks.outputs.commits }}
+
+    steps:
+      # github.triggering_actor is whoever re-runs a run, github.actor whoever
+      # started it, so a re-run by someone else fails here too.
+      - name: Check that the owner started the run
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$ACTOR" != "$OWNER" ] || [ "$TRIGGERING_ACTOR" != "$OWNER" ]; then
+            echo "::error::Only the repository owner, $OWNER, can run this. This run was started by $TRIGGERING_ACTOR."
+            exit 1
+          fi
+
+      # Only the two pairs, each with its own environment, so a caller can't
+      # push to main from dev or borrow the other's environment.
+      - name: Check the branches
+        env:
+          REF: ${{ github.ref }}
+          SOURCE: ${{ inputs.source }}
+          TARGET: ${{ inputs.target }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          case "$SOURCE:$TARGET:$ENVIRONMENT" in
+            dev:staging:promote | staging:main:release) ;;
+            *)
+              echo "::error::Only dev into staging (promote) and staging into main (release), not $SOURCE into $TARGET ($ENVIRONMENT)."
+              exit 1
+              ;;
+          esac
+          if [ "$REF" != "refs/heads/$SOURCE" ]; then
+            if [ "$DRY_RUN" != true ]; then
+              echo "::error::This runs from $SOURCE, not $REF. Pick $SOURCE under \"Use workflow from\"."
+              exit 1
+            fi
+            echo "::notice::A dry run from $REF: the checks don't compare $SOURCE with this run's commit."
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # From the source branch, this run's commit has to be the branch's, so
+      # the PR's checks passed on the code that's running.
+      - name: Check the PR
+        id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source }}
+          TARGET: ${{ inputs.target }}
+          EXPECTED_SHA: ${{ github.ref == format('refs/heads/{0}', inputs.source) && github.sha || '' }}
+        run: bash scripts/release-checks.sh
+
+      - name: Write the summary
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          TARGET: ${{ inputs.target }}
+          SHA: ${{ steps.checks.outputs.sha }}
+          PR_URL: ${{ steps.checks.outputs.pr_url }}
+          COMMITS: ${{ steps.checks.outputs.commits }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run: every check passed. The run would push:"
+            echo "  git push origin $SHA:refs/heads/$TARGET"
+          fi
+          {
+            if [ "$DRY_RUN" = true ]; then
+              echo "## Dry run: nothing was pushed"
+              echo
+              echo "Every check passed. The run would push \`$SHA\` to $TARGET:"
+              echo
+              echo '```'
+              echo "git push origin $SHA:refs/heads/$TARGET"
+              echo '```'
+            else
+              echo "## Checks passed"
+              echo
+              echo "Pushing \`$SHA\` to $TARGET once the environment is approved."
+            fi
+            echo
+            echo "- PR: $PR_URL"
+            echo
+            echo "### Commits since $TARGET"
+            echo
+            while IFS= read -r subject; do
+              printf -- '- %s\n' "$subject"
+            done <<<"$COMMITS"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  push:
+    name: Fast-forward ${{ inputs.target }}
+    needs: check
+    if: >-
+      !inputs.dry_run
+      && github.ref == format('refs/heads/{0}', inputs.source)
+      && github.actor == github.repository_owner
+      && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    permissions:
+      # Push to the target, read the checks and CodeQL alerts again, and
+      # start CI on the target
+      contents: write
+      pull-requests: read
+      checks: read
+      statuses: read
+      security-events: read
+      actions: write
+
+    steps:
+      - name: Check that the owner started the run
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$ACTOR" != "$OWNER" ] || [ "$TRIGGERING_ACTOR" != "$OWNER" ]; then
+            echo "::error::Only the repository owner, $OWNER, can run this. This run was started by $TRIGGERING_ACTOR."
+            exit 1
+          fi
+
+      # The commit to push, with credentials for the push. Nothing from the
+      # checkout runs except the checks script, which the PR's checks passed
+      # on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+
+      # Approval can come long after the check job, so check again that the
+      # source hasn't moved and the checks still pass.
+      - name: Check the PR again
+        id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source }}
+          TARGET: ${{ inputs.target }}
+          EXPECTED_SHA: ${{ needs.check.outputs.sha }}
+        run: bash scripts/release-checks.sh
+
+      # The exact commit that was checked, never a branch name, and never
+      # --force. GitHub accepts it as the PR's merge because the PR's head is
+      # that commit and its checks passed.
+      - name: Push to ${{ inputs.target }}
+        env:
+          SOURCE: ${{ inputs.source }}
+          TARGET: ${{ inputs.target }}
+          SHA: ${{ steps.checks.outputs.sha }}
+          PR_URL: ${{ steps.checks.outputs.pr_url }}
+        run: |
+          if ! git push origin "$SHA:refs/heads/$TARGET"; then
+            message="GitHub refused the push to $TARGET, so $TARGET is unchanged. Push by hand from a clone: git fetch origin, then git push origin $SHA:refs/heads/$TARGET"
+            echo "::error::$message"
+            printf '## Not pushed\n\n%s\n\nPR: %s\n' "$message" "$PR_URL" >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          at=$(git ls-remote origin "refs/heads/$TARGET" | cut -f 1)
+          if [ "$at" != "$SHA" ]; then
+            echo "::error::The push went through, but $TARGET is at $at, not $SHA."
+            exit 1
+          fi
+          echo "$TARGET is at $SHA, $SOURCE's commit."
+
+      # Pushes made with GITHUB_TOKEN don't start workflows, but
+      # workflow_dispatch does, so CI on the target is started here. The run
+      # isn't finished until it has started.
+      - name: Start CI on ${{ inputs.target }}
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
+          SHA: ${{ steps.checks.outputs.sha }}
+        run: |
+          run_url=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" \
+            -f ref="$TARGET" -F return_run_details=true --jq '.html_url // empty' || true)
+          if [ -z "$run_url" ]; then
+            # Older API versions don't return the run, so find it.
+            for _ in $(seq 1 12); do
+              sleep 5
+              run_url=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$TARGET" \
+                --event workflow_dispatch --commit "$SHA" --limit 1 --json url --jq '.[0].url // empty')
+              [ -n "$run_url" ] && break
+            done
+          fi
+          if [ -z "$run_url" ]; then
+            echo "::error::$TARGET is at $SHA, but CI on $TARGET didn't start. Start it with: gh workflow run ci.yml --ref $TARGET"
+            exit 1
+          fi
+          echo "CI on $TARGET: $run_url"
+          echo "run_url=$run_url" >>"$GITHUB_OUTPUT"
+
+      - name: Write the summary
+        if: always() && steps.ci.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
+          SHA: ${{ steps.checks.outputs.sha }}
+          PR: ${{ steps.checks.outputs.pr }}
+          PR_URL: ${{ steps.checks.outputs.pr_url }}
+          RUN_URL: ${{ steps.ci.outputs.run_url }}
+        run: |
+          state=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state --jq .state || echo unknown)
+          {
+            echo "## $TARGET is at $SHA"
+            echo
+            echo "- Commit: https://github.com/$GITHUB_REPOSITORY/commit/$SHA"
+            echo "- PR: $PR_URL ($state)"
+            echo "- CI on $TARGET: $RUN_URL"
+          } >>"$GITHUB_STEP_SUMMARY"

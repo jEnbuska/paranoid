@@ -280,6 +280,25 @@ describe("checkDeployDocs", () => {
       );
     });
 
+    for (const branches of [
+      "`main` and `staging`",
+      "`staging` only",
+      "Any branch",
+    ]) {
+      it(`fails on an environment that a guide lets ${branches} use`, () => {
+        const files = edit(
+          acme(),
+          "docs/deploy/acme.md",
+          "| `acme` | `main` only |",
+          `| \`acme\` | ${branches} |`,
+        );
+        expectError(
+          files,
+          /says `acme` may be used from ".*"\. A fork's environments allow `main` only/,
+        );
+      });
+    }
+
     it("fails on an environment no workflow uses", () => {
       const files = edit(
         acme(),

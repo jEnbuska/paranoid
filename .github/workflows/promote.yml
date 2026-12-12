@@ -1,0 +1,46 @@
+# The Promote button: Actions → Promote to staging → Run workflow, from dev.
+# It fast-forwards staging to dev, after the promote PR from dev into staging
+# has passed every check, so this repository's deploys can be tried on
+# staging before they're released. What it checks and how it pushes is
+# shared with Release, in fast-forward.yml.
+#
+# Only the repository owner can promote: fast-forward.yml fails every job
+# unless the owner started the run, and the job that pushes uses the
+# `promote` environment, which only dev may use and whose required reviewer
+# is the owner.
+name: Promote to staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run every check and print the push, but don't push
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One promote at a time, and never cancel one that's pushing.
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote
+    uses: ./.github/workflows/fast-forward.yml
+    # The most any job of fast-forward.yml gets. Each of its jobs asks for
+    # less: only the one that pushes, after approval, can write.
+    permissions:
+      contents: write
+      pull-requests: read
+      checks: read
+      statuses: read
+      security-events: read
+      actions: write
+    with:
+      source: dev
+      target: staging
+      environment: promote
+      dry_run: ${{ inputs.dry_run }}
