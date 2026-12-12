@@ -107,7 +107,7 @@ A hotfix is a `hotfix/*` branch into `dev` that doesn't need an issue. It's rele
 
 ## Dependabot
 
-Dependabot does one job here: it keeps the GitHub Actions in our workflows and composite actions (`.github/actions`) up to date. [`.github/dependabot.yml`](.github/dependabot.yml) checks `dev` weekly and opens one PR into `dev` with every action that has a newer release. Every action is pinned to a commit SHA, with its version in a comment on the same line (`uses: actions/checkout@<sha> # v7.0.1`), and Dependabot updates both. It skips releases less than a week old, so a hijacked release has time to be noticed first.
+Dependabot does one job here: it keeps the GitHub Actions in our workflows up to date. [`.github/dependabot.yml`](.github/dependabot.yml) checks `dev` weekly and opens one PR into `dev` with every action that has a newer release. Every action is pinned to a commit SHA, with its version in a comment on the same line (`uses: actions/checkout@<sha> # v7.0.1`), and Dependabot updates both. It skips releases less than a week old, so a hijacked release has time to be noticed first.
 
 - **Its PRs don't link an issue.** `dependabot.yml` can't set a PR's description, so `PR rules` lets a PR through without one when Dependabot opened it from a `dependabot/*` branch. Both have to hold: anyone who can push can name a branch `dependabot/*`. Everything else applies as usual: CI runs everything, because the PR changes workflows, and the maintainer reviews and merges it.
 - **Its PR titles are Dependabot's own**, not the branch name.
@@ -204,7 +204,7 @@ If it does get pressed, the maintainer turns off that branch's ruleset, force-pu
 
 ## Testing deploys on staging
 
-In this repository, each provider's two environments, `<provider>` and `<provider>-cleanup`, allow `main` and `staging`. Forks keep `main` only, as each guide in [`docs/deploy`](docs/deploy/README.md) says: `staging` is for trying this repository's deploys before they're released. The [deploy preflight](.github/actions/deploy-preflight/README.md) accepts `staging` in this repository only. Elsewhere, it fails an environment that allows any branch but `main`.
+In this repository, each provider's environment, `<provider>`, allows `main` and `staging`. Forks keep `main` only, as each guide in [`docs/deploy`](docs/deploy/README.md) says: `staging` is for trying this repository's deploys before they're released.
 
 To deploy from `staging`, pick it under "Use workflow from": **Actions → Deploy to <Provider> → Run workflow**, with `staging`. Or from a clone:
 
@@ -212,16 +212,15 @@ To deploy from `staging`, pick it under "Use workflow from": **Actions → Deplo
 gh workflow run deploy-<provider>.yml --ref staging
 ```
 
-GitHub [shows **Run workflow** only for workflows on the default branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow), `dev`, and `dev` is what was promoted, so every workflow on `staging` is there too. The run uses `staging`'s copy of the workflow, the one [`--ref`](https://cli.github.com/manual/gh_workflow_run) names, and the environment's [deployment branch rule is matched against the run's ref](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags). Each deploy still waits for your approval of `<provider>`. Stop works the same way, from either branch: it deletes every Paranoid server on the account.
+GitHub [shows **Run workflow** only for workflows on the default branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow), `dev`, and `dev` is what was promoted, so every workflow on `staging` is there too. The run uses `staging`'s copy of the workflow, the one [`--ref`](https://cli.github.com/manual/gh_workflow_run) names, and the environment's [deployment branch rule is matched against the run's ref](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags). Each deploy still waits for your approval of `<provider>`.
 
-The hourly cleanup is a [scheduled run, on `dev`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), which [`start-cleanup-on-main`](.github/actions/start-cleanup-on-main/README.md) turns into a run on `main`. That run deletes `staging`'s servers too: they're on the same account, and the cleanup finds servers by their labels, not by branch. Before a provider's cleanup reaches `main`, as on its first test, it starts the run on `staging` instead, because `<provider>-cleanup` allows `staging`.
+Each provider has one server at one reserved address, so a deploy from `staging` [replaces that server](docs/deploy/README.md#replacing-the-server) with one running `staging`'s commit, at the same URL. It keeps running that commit until the next deploy, from either branch. Once the release reaches `main`, deploy from `main` again. Stop works the same way from either branch.
 
-Set up each provider's environments as its guide says, with `staging` added to both:
+Set up each provider's environment as its guide says, with `staging` added to it:
 
-| Environment          | Deployment branches and tags                              | Required reviewers |
-| -------------------- | --------------------------------------------------------- | ------------------ |
-| `<provider>`         | Selected branches and tags: branches `main` and `staging` | You                |
-| `<provider>-cleanup` | Selected branches and tags: branches `main` and `staging` | None               |
+| Environment  | Deployment branches and tags                              | Required reviewers |
+| ------------ | --------------------------------------------------------- | ------------------ |
+| `<provider>` | Selected branches and tags: branches `main` and `staging` | You                |
 
 ## Where the rules are enforced
 

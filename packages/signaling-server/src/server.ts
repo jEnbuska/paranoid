@@ -3,8 +3,6 @@ import type { AddressInfo } from "node:net";
 import { constants } from "node:os";
 import { Server } from "socket.io";
 import { handleHttpRequest } from "./http-handler.ts";
-import { limitInvites } from "./invites.ts";
-import { parseMaxInvites } from "./max-invites.ts";
 import { handleDisconnect } from "./handlers/disconnect.ts";
 import { handleDone } from "./handlers/done.ts";
 import { handleCreate } from "./handlers/create.ts";
@@ -32,7 +30,6 @@ const corsOrigins = (
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
-const maxInvites = parseMaxInvites(process.env.MAX_INVITES);
 
 const httpServer = createServer(handleHttpRequest);
 const io = new Server<ClientToServerEvents<false>, ServerToClientEvents<false>>(
@@ -47,46 +44,22 @@ httpServer.listen(port, host, () => {
   console.log(
     `Signaling server listening on port ${actualPort} (${host ? address : "every interface"}), allowing ${corsOrigins.join(", ")}`,
   );
-  console.log(
-    maxInvites
-      ? `Invite limit: ${maxInvites}, exiting once they're all finished`
-      : "No invite limit, not exiting on its own",
-  );
 });
 
 let closing = false;
-/**
- * Disconnects every socket, closes the HTTP server and exits. Exit code 0 means
- * only that the invite limit was reached and every invite finished, so a
- * deployment can tell that from anything else and shut down
- */
-function close(exitCode: number) {
+/** Disconnects every socket, closes the HTTP server and exits */
+function shutDown(signal: NodeJS.Signals) {
   if (closing) return;
   closing = true;
+  console.log(`${signal} received, closing the signaling server`);
   io.close((error) => {
     if (error) console.error(error);
-    process.exit(error ? 1 : exitCode);
+    // The code a shell reports for a process the signal ended
+    process.exit(error ? 1 : 128 + constants.signals[signal]);
   });
-}
-
-function shutDown(signal: NodeJS.Signals) {
-  console.log(`${signal} received, closing the signaling server`);
-  // The code a shell reports for a process the signal ended, never 0
-  close(128 + constants.signals[signal]);
 }
 process.once("SIGINT", shutDown);
 process.once("SIGTERM", shutDown);
-
-if (maxInvites) {
-  limitInvites({
-    max: maxInvites,
-    onLastInviteFinished() {
-      console.log("Invite limit reached, exiting");
-      // Lets the handler that removed the last invite send its events first
-      setImmediate(() => close(0));
-    },
-  });
-}
 
 io.on("connection", (socket) => {
   const socketId = socket.id;
