@@ -189,6 +189,13 @@ jobs:
           || needs.changes.outputs.deploy_docs != 'false'
         run: pnpm check:deploy-docs
 
+      # The logs of this public repository's deploys are public too: no
+      # deploy script or workflow may print a secret. See "Scripts and
+      # workflows" in deploy/CLAUDE.md.
+      - name: Check that the deploys print no secrets
+        if: needs.changes.outputs.checks != 'false'
+        run: pnpm check:secret-prints
+
       - name: Build
         if: needs.changes.outputs.checks != 'false'
         run: pnpm build

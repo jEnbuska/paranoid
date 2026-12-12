@@ -76,9 +76,10 @@ pnpm workspace (`pnpm-workspace.yaml`) with four packages: `packages/client-app`
 - `pnpm format` / `pnpm format:check`: oxfmt over the whole repo.
 - `pnpm knip`: unused files, exports and dependencies in every workspace. After knip's own table, `scripts/knip-explain.mts` explains each finding and how to fix it.
 - `pnpm check:deploy-docs`: checks that `docs/deploy/` lists every environment, variable and secret the deploy workflows use, and nothing they don't (see `deploy/CLAUDE.md`).
+- `pnpm check:secret-prints`: fails when a deploy script, workflow or action could print a secret (see `deploy/CLAUDE.md`).
 - One package: `pnpm --filter <package> <script>`.
 
-Before finishing a change, which is after pushing it and before marking its PR ready ("Branches, commits and PRs"), run `pnpm typecheck`, `pnpm lint`, `pnpm knip`, `pnpm format:check` (or `pnpm format` to fix it) and `pnpm test`, `pnpm build` and `pnpm test:e2e` for client or signaling changes, and `pnpm check:deploy-docs` for deploy workflow or `docs/deploy/` changes. A change to Markdown only needs only `pnpm format:check`, plus `pnpm check:deploy-docs` if it touches `docs/deploy/` or `deploy/`. CI runs these too (see `.github/CLAUDE.md`).
+Before finishing a change, which is after pushing it and before marking its PR ready ("Branches, commits and PRs"), run `pnpm typecheck`, `pnpm lint`, `pnpm knip`, `pnpm format:check` (or `pnpm format` to fix it) and `pnpm test`, `pnpm build` and `pnpm test:e2e` for client or signaling changes, `pnpm check:deploy-docs` for deploy workflow or `docs/deploy/` changes, and `pnpm check:secret-prints` for changes to `deploy/` or `.github/`. A change to Markdown only needs only `pnpm format:check`, plus `pnpm check:deploy-docs` if it touches `docs/deploy/` or `deploy/`. CI runs these too (see `.github/CLAUDE.md`).
 
 ## Tooling
 
