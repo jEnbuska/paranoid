@@ -3,17 +3,16 @@
 # The deploy workflow fills in the ${...} values with envsubst, after checking
 # each of them, and passes the result as the server's user data.
 #
-# PARANOID_HOST is empty unless the server only sees a private address, behind
-# NAT; then it's the public hostname. The provider's script checks that it's
-# a hostname before filling it in.
+# PARANOID_HOST is the server's public hostname: <ip-with-dashes>.sslip.io
+# for the reserved address, or the owner's own domain. The provider's script
+# checks that it's a hostname before filling it in.
 #
 # Anything on the server can read its user data, so it must never hold a
 # secret. It holds none: the code comes from a public repository, and the
 # server never calls the cloud provider's API.
 #
-# Only what has to happen even if the code can't be fetched is here: no SSH and
-# the lifetime limit. deploy/server/setup.sh, from the deployed commit, does
-# the rest.
+# Only what has to happen even if the code can't be fetched is here: no SSH.
+# deploy/server/setup.sh, from the deployed commit, does the rest.
 
 # No SSH at all, and no password login. The firewall closes port 22 too.
 # ssh_pwauth: false turns off SSH password login.
@@ -26,14 +25,6 @@ bootcmd:
   # Stops the SSH server and masks it, so nothing can start it again. `|| true`
   # keeps booting on images without SSH.
   - [sh, -c, "systemctl mask --now ssh.service ssh.socket || true"]
-  # Powers off after the lifetime, counted from boot, whatever else happens.
-  - - systemd-run
-    - --unit=paranoid-lifetime
-    - --description=Power off once the server's lifetime is over
-    - --on-boot=${LIFETIME_MINUTES}min
-    - --timer-property=AccuracySec=1s
-    - systemctl
-    - poweroff
 
 # Refreshes the package lists, then installs what runcmd and setup.sh need:
 # CA certificates for HTTPS, curl for the downloads, git to fetch the code.
@@ -50,7 +41,6 @@ write_files:
     # hostname. Quoted, so YAML keeps it as the string "0644" and not a number.
     permissions: "0644"
     content: |
-      MAX_INVITES=${MAX_INVITES}
       MAX_EGRESS_MBIT=${MAX_EGRESS_MBIT}
       PARANOID_HOST=${PARANOID_HOST}
 

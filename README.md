@@ -25,7 +25,6 @@ This is a pnpm workspace monorepo:
 | [`packages/client-app`](packages/client-app)             | React 19 + Vite 8 web app (React Router 8, TanStack Query, socket.io-client). Native HTML elements (`<dialog>`, popovers, anchor positioning) in the browser's default look, modern-normalize, OS light or dark mode, and SVG icons. |
 | [`packages/signaling-server`](packages/signaling-server) | socket.io signaling server. Node.js runs its TypeScript directly ([type stripping](https://nodejs.org/api/typescript.html)), with no build step. It holds invites in memory and relays the encrypted handshake.                      |
 | [`packages/shared-lib`](packages/shared-lib)             | Shared TypeScript utilities and socket event types, used as source by the client and the server.                                                                                                                                     |
-| [`packages/deploy`](packages/deploy)                     | Helpers for the deploy workflows, run by Node.js from TypeScript like the server: the worst-case cost check that refuses a deployment above its limit, with each provider's prices in `deploy/<provider>/prices.json`.               |
 | [`packages/e2e`](packages/e2e)                           | Playwright end-to-end tests of the real client and signaling server, with two browser contexts as the two people.                                                                                                                    |
 
 Shared tooling is installed once at the repository root: TypeScript 7 (the native `tsgo` compiler), [oxlint](https://oxc.rs/docs/guide/usage/linter), and [oxfmt](https://oxc.rs/docs/guide/usage/formatter) and [knip](https://knip.dev). `tsc` only type-checks; Node.js runs the server's TypeScript without checking types. Tests run on Vitest, so no tool needs the older JavaScript-based TypeScript API.
@@ -86,16 +85,13 @@ By default the server only accepts browser connections from `http://localhost:51
 
 The signaling server reads these environment variables. The `start` and `dev` scripts also load [`packages/signaling-server/.env`](packages/signaling-server/.env) and then `.env.local`, whose values win, with Node's built-in `--env-file-if-exists`; variables already set in the environment take precedence over both. `.env` is committed and holds only non-secret defaults. `.env.local` is for your own overrides, and git ignores it.
 
-| Variable       | Default                                       | Purpose                                                                            |
-| -------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `PORT`         | `8181`                                        | Port the server listens on.                                                        |
-| `HOST`         | Every interface                               | Address the server listens on, for example `127.0.0.1` behind a reverse proxy.     |
-| `CORS_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Comma-separated browser origins allowed to connect.                                |
-| `MAX_INVITES`  | No limit                                      | How many invites the server creates before it exits: a whole number of at least 1. |
+| Variable       | Default                                       | Purpose                                                                        |
+| -------------- | --------------------------------------------- | ------------------------------------------------------------------------------ |
+| `PORT`         | `8181`                                        | Port the server listens on.                                                    |
+| `HOST`         | Every interface                               | Address the server listens on, for example `127.0.0.1` behind a reverse proxy. |
+| `CORS_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Comma-separated browser origins allowed to connect.                            |
 
 The server logs startup, connections, disconnections and handler errors. It never logs event payloads.
-
-With `MAX_INVITES` set, the server refuses to create an invite once it has created that many, and the person trying sees the error page. Opening an invite that already exists still works. Once the last invite is finished, however it ends, the server closes and exits with code 0, so a deployment can shut itself down. Chats already running keep going, because they don't use the server. Code 0 means only that; a crash, a startup error such as an invalid `MAX_INVITES`, or a signal exits with another code. The server only counts invites: nothing about who created which one is kept or logged.
 
 `GET /healthz` returns `200` with the body `ok`, for deploy and uptime checks. The response is constant, so it says nothing about the server's state, and health requests aren't logged. Other paths outside socket.io return `404`.
 
@@ -113,18 +109,18 @@ The client reads these Vite env variables from [`packages/client-app/.env`](pack
 
 From the repository root:
 
-| Command                  | What it does                                                                                                                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`               | Signaling server and Vite dev server in parallel, with each line labeled by package; Ctrl+C stops both                                                                                                                               |
-| `pnpm test`              | Unit tests in every package that has them (client-app, shared-lib, signaling-server), and the root scripts' tests                                                                                                                    |
-| `pnpm test:e2e`          | Playwright end-to-end tests, see [End-to-end tests](#end-to-end-tests)                                                                                                                                                               |
-| `pnpm typecheck`         | Type-check every package                                                                                                                                                                                                             |
-| `pnpm lint`              | Lint the whole repo with oxlint (`.oxlintrc.json`; the client adds React rules in its own config)                                                                                                                                    |
-| `pnpm knip`              | Find unused files, exports and dependencies in every package with knip (`knip.json`), and explain how to fix each one                                                                                                                |
-| `pnpm build`             | Build every package that has a build (client-app)                                                                                                                                                                                    |
-| `pnpm format`            | Format the whole repo with oxfmt (`.oxfmtrc.json`)                                                                                                                                                                                   |
-| `pnpm format:check`      | Check formatting without changing files                                                                                                                                                                                              |
-| `pnpm check:deploy-docs` | Check that [`docs/deploy/`](docs/deploy/README.md#adding-a-provider) lists every environment, secret and variable the deploy workflows use, and nothing they don't, and that the preflight's `requirements.json` lists agree with it |
+| Command                  | What it does                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`               | Signaling server and Vite dev server in parallel, with each line labeled by package; Ctrl+C stops both                                                             |
+| `pnpm test`              | Unit tests in every package that has them (client-app, shared-lib, signaling-server), and the root scripts' tests                                                  |
+| `pnpm test:e2e`          | Playwright end-to-end tests, see [End-to-end tests](#end-to-end-tests)                                                                                             |
+| `pnpm typecheck`         | Type-check every package                                                                                                                                           |
+| `pnpm lint`              | Lint the whole repo with oxlint (`.oxlintrc.json`; the client adds React rules in its own config)                                                                  |
+| `pnpm knip`              | Find unused files, exports and dependencies in every package with knip (`knip.json`), and explain how to fix each one                                              |
+| `pnpm build`             | Build every package that has a build (client-app)                                                                                                                  |
+| `pnpm format`            | Format the whole repo with oxfmt (`.oxfmtrc.json`)                                                                                                                 |
+| `pnpm format:check`      | Check formatting without changing files                                                                                                                            |
+| `pnpm check:deploy-docs` | Check that [`docs/deploy/`](docs/deploy/README.md#adding-a-provider) lists every environment, secret and variable the deploy workflows use, and nothing they don't |
 
 For a single package:
 
@@ -169,8 +165,6 @@ pnpm --filter e2e exec playwright show-report
 ```
 
 The tests start their own servers on ports `8193` (signaling) and `5193` (client), so they run next to `pnpm dev`. Set `E2E_SIGNALING_PORT` and `E2E_CLIENT_PORT` to use others. To test an app that already runs, set `E2E_BASE_URL` to its address, and the tests start no servers. The client is built into `packages/e2e/dist`, not into its own `dist`.
-
-The `MAX_INVITES` tests ([`invite-limit.spec.ts`](packages/e2e/tests/invite-limit.spec.ts)) can't use the shared signaling server, which must not exit under the other tests. Each starts a server process of its own with the `startSignalingServer` fixture, on a port the OS picks, routes its pages' socket.io requests there and checks the exit code. Those pages only use HTTP long-polling, because Playwright can send an HTTP request to another port but not a WebSocket.
 
 The tests send nothing outside the machine:
 
@@ -221,7 +215,7 @@ GitHub Actions workflows live in [`.github/workflows`](.github/workflows):
 
 [CodeQL](https://codeql.github.com/) code scanning runs as GitHub's default setup, turned on in the repository's settings, so it has no workflow file. It analyses the TypeScript and JavaScript and the GitHub Actions workflows on every pull request into `dev` and `main`, every push to them, and weekly, and skips dot-folders such as `.claude`. Its result is the `CodeQL` check, and its alerts are under the repository's Security tab. CodeQL is required, so a new alert blocks the merge: the `dev` ruleset requires its `Analyze (actions)` and `Analyze (javascript-typescript)` jobs and its `CodeQL` check, which fails on new alerts, and the `main` ruleset requires its code scanning results.
 
-[`.github/dependabot.yml`](.github/dependabot.yml) has Dependabot open one pull request into `dev` a week that updates the actions the workflows and the composite actions in [`.github/actions`](.github/actions) use, both the pinned SHA and its version comment. It doesn't cover npm dependencies. [CONTRIBUTING.md](CONTRIBUTING.md#dependabot) says what it does and doesn't do here.
+[`.github/dependabot.yml`](.github/dependabot.yml) has Dependabot open one pull request into `dev` a week that updates the actions the workflows use, both the pinned SHA and its version comment. It doesn't cover npm dependencies. [CONTRIBUTING.md](CONTRIBUTING.md#dependabot) says what it does and doesn't do here.
 
 The `main` and `dev` rulesets require these checks, so GitHub refuses to merge a pull request while one of them is failing. See [CONTRIBUTING.md](CONTRIBUTING.md#where-the-rules-are-enforced).
 

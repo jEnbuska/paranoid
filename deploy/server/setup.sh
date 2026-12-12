@@ -4,14 +4,11 @@
 # runs it once, as root, from the deployed commit in /opt/paranoid/app.
 #
 # Nothing here depends on the cloud provider. It reads /etc/paranoid/deploy.env:
-# - MAX_INVITES: invites the signaling server creates before it exits, after
-#   which the server powers off.
 # - MAX_EGRESS_MBIT: outbound limit for the whole server, in Mbit/s.
-# - PARANOID_HOST, optional: the server's hostname. Unset means
-#   <ip-with-dashes>.sslip.io, from the IPv4 address of the default route,
-#   which works where the public address is on the server itself, as on
-#   UpCloud and Hetzner. Set it where the server is behind NAT and only sees
-#   a private address, as on Azure, AWS and GCP. Empty means unset.
+# - PARANOID_HOST: the server's public hostname, for its HTTPS certificate:
+#   <reserved-ip-with-dashes>.sslip.io, or the owner's own domain. Every
+#   provider sets it, since the reserved address isn't always the one the
+#   server sees on its own interface.
 set -euo pipefail
 
 app=/opt/paranoid/app
@@ -42,39 +39,23 @@ esac
 
 # Read as data, not run as a script, so no value in it can run a command.
 # Only the names below count.
-MAX_INVITES='' MAX_EGRESS_MBIT='' PARANOID_HOST=''
+MAX_EGRESS_MBIT='' PARANOID_HOST=''
 while IFS='=' read -r key value; do
   case "$key" in
-    MAX_INVITES) MAX_INVITES=$value ;;
     MAX_EGRESS_MBIT) MAX_EGRESS_MBIT=$value ;;
     PARANOID_HOST) PARANOID_HOST=$value ;;
   esac
 done </etc/paranoid/deploy.env
-[[ $MAX_INVITES =~ ^[1-9][0-9]*$ ]] || {
-  echo "MAX_INVITES isn't a whole number of at least 1: '$MAX_INVITES'" >&2
-  exit 1
-}
 [[ $MAX_EGRESS_MBIT =~ ^[1-9][0-9]*$ ]] || {
   echo "MAX_EGRESS_MBIT isn't a whole number of at least 1: '$MAX_EGRESS_MBIT'" >&2
   exit 1
 }
 
 # A hostname: it goes into the Caddyfile and CORS_ORIGINS.
-if [ -n "$PARANOID_HOST" ] && ! [[ $PARANOID_HOST =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ ]]; then
+[[ $PARANOID_HOST =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ ]] || {
   echo "PARANOID_HOST isn't a hostname: '$PARANOID_HOST'" >&2
   exit 1
-fi
-if [ -z "$PARANOID_HOST" ]; then
-  # A route lookup only: nothing is sent to that address.
-  ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-  case "$ip" in
-    "" | 10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*)
-      echo "No public IPv4 address on the server (got '$ip'). Set PARANOID_HOST." >&2
-      exit 1
-      ;;
-  esac
-  PARANOID_HOST="${ip//./-}.sslip.io"
-fi
+}
 echo "Setting up https://$PARANOID_HOST"
 
 # Logs stay in memory, and go with the server.
@@ -144,7 +125,6 @@ cat >/etc/paranoid/signaling.env <<EOF
 PORT=8181
 HOST=127.0.0.1
 CORS_ORIGINS=https://$PARANOID_HOST
-MAX_INVITES=$MAX_INVITES
 EOF
 printf 'PARANOID_HOST=%s\n' "$PARANOID_HOST" >/etc/paranoid/caddy.env
 
