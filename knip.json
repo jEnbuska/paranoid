@@ -7,11 +7,9 @@
     ".": {
       // The reporter that the `knip` script passes with --reporter. Knip
       // loads its default export itself, so entry exports aren't checked here.
-      // The rebase-prs skill's script is run with node by the skill's SKILL.md
-      "entry": [
-        "scripts/knip-explain.mts",
-        ".claude/skills/rebase-prs/rebase-prs.mts"
-      ],
+      // The force-push guard is run with node by the PreToolUse hook in
+      // .claude/settings.json
+      "entry": ["scripts/knip-explain.mts", "scripts/guard-force-push.mts"],
       "includeEntryExports": false
     },
     "packages/client-app": {
