@@ -8,56 +8,73 @@ Paranoid has three long-lived branches, and changes move through them in one dir
 
 ## The rules
 
-|                                | Into `dev`                                                                                                                                                                             | Into `staging`                                                     | Into `main`                                                     |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------- |
-| Allowed source                 | A PR that links an open issue, a `hotfix/*` branch in this repository, or a [Dependabot](#dependabot) update                                                                           | `dev` of this repository                                           | `staging` of this repository                                    |
-| Direct pushes                  | Refused, for everyone                                                                                                                                                                  | Refused, unless they fast-forward to the commit of a passing PR    | Refused, unless they fast-forward to the commit of a passing PR |
-| Force-pushes and deletion      | Refused, for everyone                                                                                                                                                                  | Refused, for everyone                                              | Refused, for everyone                                           |
-| Must be up to date with target | Yes                                                                                                                                                                                    | Yes                                                                | Yes                                                             |
-| Checks that must pass          | `Lint, format, typecheck, test & build`, `End-to-end tests (chromium)`, `(firefox)` and `(webkit)`, `PR rules`, and [CodeQL](README.md#continuous-integration)'s code scanning results | The same, with the full dependency audit                           | The same, with the full dependency audit                        |
-| How it lands                   | Rebase and merge                                                                                                                                                                       | Fast-forward, with [Promote to staging](#promoting-dev-to-staging) | Fast-forward, with [Release](#releasing-staging-to-main)        |
-| Who merges                     | The maintainer                                                                                                                                                                         | The maintainer                                                     | The maintainer                                                  |
+|                                | Into `dev`                                                                                                                                                                                                                                         | Into `staging`                                                                                   | Into `main`                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Allowed source                 | A PR that links an open issue (for a bug, with its [reproduction](#fixing-a-bug) linked), a `hotfix/*` branch in this repository, or a [Dependabot](#dependabot) update                                                                            | `dev` of this repository                                                                         | `staging` of this repository                                    |
+| Direct pushes                  | Refused, for everyone                                                                                                                                                                                                                              | Refused, unless they fast-forward to the commit of a passing PR                                  | Refused, unless they fast-forward to the commit of a passing PR |
+| Force-pushes and deletion      | Refused, for everyone                                                                                                                                                                                                                              | Refused, for everyone                                                                            | Refused, for everyone                                           |
+| Must be up to date with target | No: a PR that's only behind `dev` can merge                                                                                                                                                                                                        | Yes                                                                                              | Yes                                                             |
+| Checks that must pass          | `Lint, format, typecheck, test & build`, `End-to-end tests (chromium)`, `(firefox)` and `(webkit)`, `PR rules`, and [CodeQL](README.md#continuous-integration)'s `Analyze (actions)` and `Analyze (javascript-typescript)` jobs and `CodeQL` check | The same, with CodeQL's code scanning rule in place of its checks, and the full dependency audit | The same as into `staging`                                      |
+| How it lands                   | Squash and merge, titled with the PR's title                                                                                                                                                                                                       | Fast-forward, with [Promote to staging](#promoting-dev-to-staging)                               | Fast-forward, with [Release](#releasing-staging-to-main)        |
+| Who merges                     | The maintainer                                                                                                                                                                                                                                     | The maintainer                                                                                   | The maintainer                                                  |
 
 CI skips the work a PR's changes can't affect, and a skipped check counts as passing. This is intended. Which checks run for which changed files is in the README's ["Continuous integration"](README.md#continuous-integration), and the filter itself is the "Decide which jobs run" step in [`ci.yml`](.github/workflows/ci.yml).
 
 A PR with no changed files skips both CI jobs. It fails `PR rules` unless it's a draft, and the `End-to-end tests` checks are never reported, so an empty PR can't get through by skipping CI. GitHub won't merge a draft.
 
+## Opening a pull request
+
+1. Find or open an issue, and start your branch from `dev`. Name it `<TICKET_NUMBER>-<name>`, for example `2-peers-stuck-connecting`.
+2. Start each commit message with the ticket number and a space, without `#`: `2 Reconnect peers that get stuck`. Git deletes lines that start with `#` as comments whenever it opens a message in your editor, such as when a merge or rebase stops on a conflict, so a `#N` subject would be lost. Commits on a `hotfix/*` branch have no ticket number, and [Dependabot](#dependabot)'s start with `Dependabot:`. Commits already pushed, in `dev`, `main` or an open PR, keep their `#N` subject. New commits use `N`. If git opens a `#N` message in the editor, restore its subject.
+3. Open the PR against `dev`, with `Closes #N`, `Fixes #N` or `Resolves #N` in its description. The issue has to be open. It closes when the PR merges. Title the PR `<PREFIX> <branch>: <few words>`, where the prefix is the issue's type: `BUG` (label `bug`), `FEATURE` (`enhancement`), `DOCS` (`documentation`), `TEST` (`test`) or `CHORE` (`chore`: tooling, CI, repository rules, dependencies). For example `BUG 2-peers-stuck-connecting: reconnect peers that get stuck`. A hotfix PR takes the prefix of what it changes, with its `hotfix/<name>` branch.
+4. Keep the PR a draft while you're still working on it, and mark it ready when it's done.
+5. Merge `dev` into the branch when it conflicts with it (see [When a PR can merge](#when-a-pr-can-merge)). A PR that's only behind `dev` doesn't need it.
+
+A bug fix comes with a test that fails without it, shown failing in the same PR's CI before any fix is committed (see [Fixing a bug](#fixing-a-bug)).
+
+When an issue is too big for one PR, split it. Pieces that can't really be built on their own, because they depend on each other or only make sense together, become [sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues) of the original issue (`gh issue create --parent <N>`, or `gh issue edit <N> --add-sub-issue <CHILD>` for an existing issue). Work that can be built on its own becomes a separate issue. The same goes for whatever a PR leaves undone: move it to a sub-issue or a separate issue before the PR merges.
+
+Run the checks listed in the [README](README.md#scripts) before marking the PR ready. CI runs the end-to-end tests in Chromium, Firefox and WebKit on every PR that changes a package or what installs them ([which files](README.md#continuous-integration)). If a browser fails on a ready PR, move the PR to draft and add a comment saying which browser and test failed.
+
+### Fixing a bug
+
+A bug fix comes in one PR into `dev`, with `Closes #N`, which proves the bug by red CI before it fixes it:
+
+1. The PR's first commit holds only the new tests, which fail without the fix: `<N> Add failing tests for <bug>`. They're unit tests, or end-to-end tests in [`packages/e2e`](packages/e2e) for a bug that only shows in a browser. Push it and open the PR as a draft.
+2. Wait until CI's run on that push has finished, failed in the new tests and nowhere else, before you commit or push any fix. Then add a "Reproduction" section to the PR description, linking that commit (`https://github.com/jEnbuska/paranoid/commit/<sha>`) and the failed run (`https://github.com/jEnbuska/paranoid/actions/runs/<id>`).
+3. Only then commit and push the fix. CI goes green and the PR is marked ready.
+
+A test for the bug that's added or changed later goes into a tests-only commit too, before the fix, and its run has to finish failing before a fix commit follows it; link that run too. The squash merge never puts the red tests-only commit on `dev`, but GitHub keeps the PR's own commits, so its link keeps working, even after an update changes its SHA. The `PR rules` check fails a ready PR that closes a `bug` issue without both links, but it can't tell whether the run failed.
+
+A known vulnerability in a dependency, which the weekly audit reports as a `bug` issue, has no test to write: the audit is its reproduction. Link the audit's failing run, which the issue links, and the commit it audited, and fix it in the first commit.
+
+The details are in [`CLAUDE.md`](CLAUDE.md)'s "Branches, commits and PRs".
+
 ## When a PR can merge
 
-A PR merges only when both are true:
+A PR into `dev` merges once every required check has passed on its current head commit and it doesn't conflict with `dev`. It doesn't have to be up to date: one that's only behind `dev` merges as it is. The promote PR into `staging` and the release PR into `main` must also be up to date with their base. This holds for the maintainer too: the rulesets have no bypass.
 
-- It's up to date with its base branch: the base's latest commit is in the PR's history.
-- Every required check has passed on the PR's current head commit.
+The trade-off: two PRs that are each green can break `dev` when combined. CI runs on every push to `dev`, so that shows within minutes of the merge, and a hotfix PR fixes it.
 
-A PR that falls behind its base can't merge, even if its checks passed before. This holds for the maintainer too, since the rulesets have no bypass. Once you bring it up to date, its head is a new commit, CI runs again, and the PR stays blocked until the required checks pass on that commit.
-
-When a PR is behind, rebase it onto its base and push:
+PRs into `dev` land with "Squash and merge", so a PR's branch history doesn't reach `dev`: only one commit does, titled with the PR's title and described by its description. When a PR conflicts with its base, or the maintainer asks, merge the base into it and push:
 
 ```bash
 git fetch origin
 ```
 
 ```bash
-git rebase origin/dev
+git merge origin/dev
 ```
 
 ```bash
-git push --force-with-lease
+git push
 ```
 
-Or press "Update branch" on the PR and pick "Update with rebase", not "Update with merge commit": PR branches stay linear, like `dev` and `main`. After GitHub rebases the branch, fetch and reset or rebase your local branch onto it before pushing again.
+Or press "Update branch" on the PR and pick "Update with merge commit". After GitHub updates the branch, fetch and merge it into your local branch before pushing again. Rebasing onto `dev` is still allowed, with `git push --force-with-lease`, but never required.
 
-GitHub's rebase drops empty commits, but `git rebase` keeps them. So "Update branch" on a draft PR that holds only its empty "Start" commit moves the branch to the base's tip, and GitHub then closes the PR because it has no commits. Rebase such a PR with `git rebase` instead, or don't update it until it has a real commit. If it was already closed, push a new commit to its branch and reopen it.
+GitHub's rebase drops empty commits, but `git rebase` keeps them. So "Update with rebase" on a draft PR whose only commit is an empty "Start" commit moves the branch to the base's tip, and GitHub then closes the PR because it has no commits. Merge the base in instead. If it was already closed, push a new commit to its branch and reopen it.
 
-## Opening a pull request
-
-1. Find or open an issue, and start your branch from `dev`. Name it `<TICKET_NUMBER>-<name>`, for example `2-peers-stuck-connecting`. Start each commit message with the ticket number and a space, without `#`: `2 Reconnect peers that get stuck`. Git deletes lines that start with `#` as comments whenever it opens a message in your editor, such as when a rebase stops on a conflict, so a `#N` subject would be lost. Commits on a `hotfix/*` branch have no ticket number, and [Dependabot](#dependabot)'s start with `Dependabot:`. Commits already pushed, in `dev`, `main` or an open PR, keep their `#N` subject. New commits use `N`. If git opens a `#N` message in the editor, restore its subject.
-2. Open the PR against `dev`, with `Closes #N`, `Fixes #N` or `Resolves #N` in its description. The issue has to be open. It closes when the PR merges. Title the PR with its branch name, for example `97-dependency-audit`, and add a colon and a few words when the name doesn't explain the PR: `85-deploy-hetzner: Hetzner Cloud in the EU`. A hotfix PR uses its `hotfix/<name>` branch the same way.
-3. Keep the branch up to date by rebasing, with `git rebase origin/dev` or the "Update with rebase" option on the PR (see [When a PR can merge](#when-a-pr-can-merge), including why not to use that option on a PR whose only commit is empty).
-
-When an issue is too big for one PR, split it. Pieces that can't really be built on their own, because they depend on each other or only make sense together, become [sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues) of the original issue (`gh issue create --parent <N>`, or `gh issue edit <N> --add-sub-issue <CHILD>` for an existing issue). Work that can be built on its own becomes a separate issue. The same goes for whatever a PR leaves undone: move it to a sub-issue or a separate issue before the PR merges.
-
-Run the checks listed in the [README](README.md#scripts) before pushing. CI runs the end-to-end tests in Chromium, Firefox and WebKit on every PR that changes a package or what installs them ([which files](README.md#continuous-integration)). If a browser fails on a ready PR, move the PR to draft and add a comment saying which browser and test failed.
+A merge doesn't make the other open PRs update. Whoever opened a PR, or the Claude Code session that made it, merges `dev` in when it conflicts.
 
 ## Answering review comments
 
@@ -67,48 +84,14 @@ The maintainer reviews PRs on GitHub. Answer every comment on your PR, whether i
 - Answer questions right away.
 - For a requested change, reply once a solution is found. If it changed code, push it and reply with what changed and the commit link. If it didn't, reply with the resolution.
 
-Claude Code sessions follow the same rule, with the `gh` commands in the [`pull-requests` skill](.claude/skills/pull-requests/SKILL.md). A session turns on PR monitoring for its PR if its environment has it (in the Claude desktop app, the PR's Auto-fix switch), so it's woken by new comments, CI failures and merge conflicts. Otherwise it checks its PR's comments whenever it's resumed and before marking the PR ready. It fixes a CI failure its own change caused, but reports one in something the PR didn't touch, such as a flaky test or the CI setup, on the PR and to you first.
-
-## Rebasing PRs after a merge
-
-A PR has to be up to date with its base to merge, so each merge leaves every other open PR behind. After merging, the maintainer catches them up with the `rebase-prs` Claude Code skill ([`.claude/skills/rebase-prs`](.claude/skills/rebase-prs/SKILL.md)), which sessions run after each merge. Without Claude Code, run its script from the repository root:
-
-```bash
-node .claude/skills/rebase-prs/rebase-prs.mts
-```
-
-It goes through the open PRs into `dev` and rebases each one that has fallen behind, the same as "Update with rebase" on the PR. Add `--dry-run` to only print what it would do. It never looks at `staging` or `main`, which only take the promote and release PRs.
-
-- **Drafts are skipped.** Their author is still pushing to them, and a draft can't merge anyway. Rebase it yourself before marking it ready.
-- **PRs from forks, the promote PR from `dev` and the release PR from `staging` are skipped.** Rebasing them would rewrite `dev` or `staging`.
-- **A PR that conflicts is left unchanged** and gets one comment saying it needs a manual rebase. The comment is edited once the conflict is gone, and a later conflict gets a new one.
-- **A PR that's up to date is left alone**, whatever state its checks are in.
-- **[Dependabot](#dependabot)'s PRs aren't rebased by the script.** Dependabot stops updating a PR once someone else pushes to its branch, so when one is behind or conflicts, the script comments `@dependabot rebase` and Dependabot rebases it itself.
-
-It acts as whoever `gh` is signed in as, so the rebased commits and the comments come from that account. A push made with a user's login starts CI, so each rebased PR gets its checks again. A GitHub Actions workflow couldn't do the same without a GitHub App or a token in a secret, because pushes made with a workflow's own `GITHUB_TOKEN` don't start workflows.
-
-The rebase rewrites the PR branch on GitHub, so your next `git push --force-with-lease` is rejected: your local branch no longer matches. Don't force it. Fetch, put your local commits on top of the rebased branch, and push again:
-
-```bash
-git fetch origin
-```
-
-```bash
-git rebase origin/<your-branch>
-```
-
-```bash
-git push --force-with-lease
-```
-
-If you have no local commits that aren't pushed, `git reset --hard origin/<your-branch>` does the same.
+Claude Code sessions follow the same rules, which are in [`CLAUDE.md`](CLAUDE.md), with the `gh` commands in the [`pull-requests` skill](.claude/skills/pull-requests/SKILL.md). A session turns on PR monitoring for its PR if its environment has it (in the Claude desktop app, the PR's Auto-fix switch), so it's woken by new comments, CI failures and merge conflicts. Otherwise it checks its PR's comments whenever it's resumed and before marking the PR ready. It fixes a CI failure its own change caused, but reports one in something the PR didn't touch, such as a flaky test or the CI setup, on the PR and to you first. A session force-pushes only its own PR's branch, and the hook [`scripts/guard-force-push.mts`](scripts/guard-force-push.mts) denies any other force-push.
 
 ## Your email address
 
 Everything you push stays public, and a commit on a pull request can't be removed afterwards, even if the pull request closes. That includes the commit's author and committer addresses.
 
 - Commit with your [GitHub noreply address](https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-email-preferences/setting-your-commit-email-address).
-- Turn on "Keep my email addresses private" and "Block command line pushes that expose my email" in your [email settings](https://github.com/settings/emails) before opening a pull request. GitHub creates some commits for you, such as "Update branch", "Rebase and merge" and the test merge for every open pull request. Without that setting they carry your account's address, whatever your local git settings say.
+- Turn on "Keep my email addresses private" and "Block command line pushes that expose my email" in your [email settings](https://github.com/settings/emails) before opening a pull request. GitHub creates some commits for you, such as "Update branch", "Squash and merge" and the test merge for every open pull request. Without that setting they carry your account's address, whatever your local git settings say.
 
 ## Reporting a security vulnerability
 
@@ -128,7 +111,7 @@ Dependabot does one job here: it keeps the GitHub Actions in our workflows and c
 
 - **Its PRs don't link an issue.** `dependabot.yml` can't set a PR's description, so `PR rules` lets a PR through without one when Dependabot opened it from a `dependabot/*` branch. Both have to hold: anyone who can push can name a branch `dependabot/*`. Everything else applies as usual: CI runs everything, because the PR changes workflows, and the maintainer reviews and merges it.
 - **Its PR titles are Dependabot's own**, not the branch name.
-- **To update one, comment `@dependabot rebase`** rather than rebasing it yourself: once someone else pushes to its branch, Dependabot stops updating it. Close a PR you don't want, and Dependabot won't propose that version again.
+- **To update one, comment `@dependabot rebase`** rather than updating it yourself: once someone else pushes to its branch, Dependabot stops updating it. Close a PR you don't want, and Dependabot won't propose that version again.
 
 What Dependabot doesn't do here:
 
@@ -215,7 +198,7 @@ GitHub accepts each push only because a PR with passing checks has that exact co
 
 ### Never press the merge button on a promote or release PR
 
-GitHub's "Rebase and merge" always creates new commit hashes, so `staging` or `main` would have commits that its source doesn't, and the next PR would be behind. It couldn't be updated either, because that would mean pushing to `dev` or `staging`. With a fast-forward, the branches share their commits.
+"Rebase and merge", the only method `staging` and `main` allow, always creates new commit hashes, so `staging` or `main` would have commits that its source doesn't, and the next PR would be behind. It couldn't be updated either, because that would mean pushing to `dev` or `staging`. With a fast-forward, the branches share their commits.
 
 If it does get pressed, the maintainer turns off that branch's ruleset, force-pushes the source branch to it and turns the ruleset back on.
 
@@ -242,14 +225,16 @@ Set up each provider's environments as its guide says, with `staging` added to b
 
 ## Where the rules are enforced
 
-| Rule                                     | Defined in                                                                                                                                                                                                        | Enforced by                                                         |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| PRs only, no force-push or deletion      | The `main`, `staging` and `dev` rulesets, under repository settings                                                                                                                                               | GitHub, with no bypass for admins                                   |
-| Checks pass, branch up to date           | The same rulesets, as required checks and the code scanning rule                                                                                                                                                  | GitHub, with no bypass for admins                                   |
-| Rebase only, no merge commits            | Repository merge settings and the same rulesets                                                                                                                                                                   | GitHub                                                              |
-| Allowed source, open issue, no empty PRs | [`pr-rules.yml`](.github/workflows/pr-rules.yml)                                                                                                                                                                  | GitHub, as the required `PR rules` check                            |
-| Only the maintainer merges               | The repository's collaborators: the maintainer is the only one                                                                                                                                                    | GitHub, as anyone else has no write access                          |
-| Only the owner promotes and releases     | [`promote.yml`](.github/workflows/promote.yml) and [`release.yml`](.github/workflows/release.yml), through [`fast-forward.yml`](.github/workflows/fast-forward.yml), and the `promote` and `release` environments | The workflow's owner check, and the environment's required reviewer |
+| Rule                                             | Defined in                                                                                                                                                                                                        | Enforced by                                                         |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| PRs only, no force-push or deletion              | The `main`, `staging` and `dev` rulesets, under repository settings                                                                                                                                               | GitHub, with no bypass for admins                                   |
+| Sessions force-push only their PR                | [`.claude/settings.json`](.claude/settings.json) and [`guard-force-push.mts`](scripts/guard-force-push.mts)                                                                                                       | Claude Code, which runs the hook before every `git` command         |
+| Checks pass; `staging` and `main` PRs up to date | The same rulesets, as required checks; `staging` and `main` have CodeQL's code scanning rule instead of its checks                                                                                                | GitHub, with no bypass for admins                                   |
+| Squash into `dev`, rebase `staging` and `main`   | Repository merge settings and the same rulesets                                                                                                                                                                   | GitHub                                                              |
+| Allowed source, open issue, no empty PRs         | [`pr-rules.yml`](.github/workflows/pr-rules.yml)                                                                                                                                                                  | GitHub, as the required `PR rules` check                            |
+| A ready bug fix links its reproduction           | [`pr-rules.yml`](.github/workflows/pr-rules.yml)                                                                                                                                                                  | GitHub, as the same check, which can't tell whether the run failed  |
+| Only the maintainer merges                       | The repository's collaborators: the maintainer is the only one                                                                                                                                                    | GitHub, as anyone else has no write access                          |
+| Only the owner promotes and releases             | [`promote.yml`](.github/workflows/promote.yml) and [`release.yml`](.github/workflows/release.yml), through [`fast-forward.yml`](.github/workflows/fast-forward.yml), and the `promote` and `release` environments | The workflow's owner check, and the environment's required reviewer |
 
 `PR rules` uses `pull_request_target`, so its code comes from the default branch and a PR can't change the check that judges it. It reads the PR's details and never runs the PR's code.
 
